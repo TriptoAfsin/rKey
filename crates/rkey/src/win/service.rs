@@ -196,6 +196,40 @@ pub fn install(elevated: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Stops the service and starts it again, so it runs the rkey.exe that's on
+/// disk now (setup runs this after an update). Needs admin rights.
+pub fn restart() -> Result<(), String> {
+    use windows_sys::Win32::System::Services::{
+        QueryServiceStatus, SERVICE_STOPPED, StartServiceW,
+    };
+    let m = scm(SC_MANAGER_CONNECT)?;
+    let name = wide(NAME);
+    // SAFETY: handles are checked and closed; st is a valid out struct.
+    unsafe {
+        let s = OpenServiceW(m, name.as_ptr(), SERVICE_ALL_ACCESS);
+        if s.is_null() {
+            CloseServiceHandle(m);
+            return Err("The rKey service isn't installed, or this needs admin rights.".into());
+        }
+        let mut st: SERVICE_STATUS = std::mem::zeroed();
+        ControlService(s, SERVICE_CONTROL_STOP, &mut st);
+        for _ in 0..100 {
+            if QueryServiceStatus(s, &mut st) == 0 || st.dwCurrentState == SERVICE_STOPPED {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let ok = StartServiceW(s, 0, std::ptr::null()) != 0;
+        CloseServiceHandle(s);
+        CloseServiceHandle(m);
+        if ok {
+            Ok(())
+        } else {
+            Err("Windows couldn't start the rKey service again.".into())
+        }
+    }
+}
+
 /// Stops and removes the service. Needs admin rights. The running daemon in
 /// your session keeps going until you sign out or quit it.
 pub fn uninstall() -> Result<(), String> {

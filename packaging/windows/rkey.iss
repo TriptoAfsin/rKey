@@ -53,7 +53,8 @@ Name: "import"; Description: "Import my WinHotKey hotkeys"; Flags: checkedonce; 
 Filename: "{app}\rkey.exe"; Parameters: "import winhotkey"; Tasks: import; Flags: runhidden
 Filename: "{app}\rkey.exe"; Parameters: "startup enable"; Tasks: startup; Flags: runhidden
 ; The hotkeys start right away (the tray icon); "Open rKey" also opens the window.
-Filename: "{app}\rkey.exe"; Flags: nowait
+; With the rKey service, the service starts it instead (see CurStepChanged).
+Filename: "{app}\rkey.exe"; Flags: nowait; Check: not ServiceInstalled
 Filename: "{app}\rkey-settings.exe"; Description: "Open rKey"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
@@ -61,27 +62,67 @@ Filename: "{app}\rkey.exe"; Parameters: "startup disable"; Flags: runhidden; Run
 Filename: "taskkill.exe"; Parameters: "/IM rkey.exe /F"; Flags: runhidden; RunOnceId: "kill"
 
 [Code]
+// The rKey service (startup mode "As a Windows service") runs from this same
+// rkey.exe, as LocalSystem. This per-user setup can't stop it, and Windows
+// won't overwrite a running program, but it does allow renaming one.
+function ServiceInstalled: Boolean;
+begin
+  Result := RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\rKey');
+end;
+
 // Before replacing files: tell the rKey service to wait (it would otherwise
-// start the old rkey.exe again within a second), then stop the running copy
-// and any open window, so nothing holds the files.
+// start rkey.exe again within a second), stop the running copy and any open
+// window, then move rkey.exe aside in case the service still holds it.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Rc: Integer;
+  Exe: String;
 begin
   Result := '';
-  if FileExists(ExpandConstant('{app}\rkey.exe')) then
+  Exe := ExpandConstant('{app}\rkey.exe');
+  DeleteFile(Exe + '.old');
+  if FileExists(Exe) then
   begin
     SaveStringToFile(ExpandConstant('{app}\updating'), 'setup', False);
-    Exec(ExpandConstant('{app}\rkey.exe'), 'quit', '', SW_HIDE, ewWaitUntilTerminated, Rc);
+    Exec(Exe, 'quit', '', SW_HIDE, ewWaitUntilTerminated, Rc);
     Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM rkey-settings.exe /F', '', SW_HIDE, ewWaitUntilTerminated, Rc);
     Sleep(700);
+    if not DeleteFile(Exe) then
+      RenameFile(Exe, Exe + '.old');
   end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Rc: Integer;
 begin
   if CurStep = ssPostInstall then
+  begin
     DeleteFile(ExpandConstant('{app}\updating'));
+    // The service still runs the old code: restart it (one admin prompt), and
+    // it starts the new rkey.exe. If that's declined, start rKey here.
+    if ServiceInstalled then
+    begin
+      WizardForm.StatusLabel.Caption := 'Restarting the rKey service. Windows asks for admin rights.';
+      if not ShellExec('runas', ExpandConstant('{app}\rkey.exe'), 'service restart', '', SW_HIDE, ewWaitUntilTerminated, Rc) or (Rc <> 0) then
+        Exec(ExpandConstant('{app}\rkey.exe'), '', '', SW_SHOW, ewNoWait, Rc);
+    end;
+  end;
+end;
+
+// If setup stopped early, put rkey.exe back.
+procedure DeinitializeSetup;
+var
+  Exe: String;
+begin
+  try
+    // {app} isn't known if setup was closed before choosing a folder.
+    Exe := ExpandConstant('{app}\rkey.exe');
+    if (not FileExists(Exe)) and FileExists(Exe + '.old') then
+      RenameFile(Exe + '.old', Exe);
+    DeleteFile(ExpandConstant('{app}\updating'));
+  except
+  end;
 end;
 
 function HasWinHotKey: Boolean;

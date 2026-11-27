@@ -157,6 +157,14 @@ pub fn run(args: &[String]) -> i32 {
         // What Windows runs for the rKey service (service.rs).
         ["service", "run"] => win::service::run(false),
         ["service", "run", "--elevated"] => win::service::run(true),
+        // Setup runs this (as admin) after an update, so the service runs the new code.
+        ["service", "restart"] => match win::service::restart() {
+            Ok(()) => 0,
+            Err(e) => {
+                err(&e);
+                1
+            }
+        },
         ["capture"] => capture(json),
         _ => {
             err("unknown command. Run rkey --help for the list.");

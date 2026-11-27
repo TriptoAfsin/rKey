@@ -4,6 +4,13 @@ All notable changes to rKey. The format follows [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-11-27
+
+### Fixed
+
+- Installing an update while rKey runs no longer fails with a file in use. With *As a Windows service*, the service runs from rkey.exe itself, so setup moves the running file aside, installs the new one, and restarts the service (Windows asks for admin rights once) so it runs the new code. Before this, an update left the old service running, and it didn't bring rKey back after Exit.
+- `rkey service restart` (admin) restarts the rKey service.
+
 ## [0.1.3] - 2026-11-27
 
 ### Changed
