@@ -1,0 +1,31 @@
+[workspace]
+members = ["crates/rkey-core", "crates/rkey", "crates/rkey-settings"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/TriptoAfsin/rKey"
+
+[workspace.dependencies]
+rkey-core = { path = "crates/rkey-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = { version = "0.8", default-features = false, features = ["parse", "display"] }
+windows-sys = "0.60"
+
+# rkey.exe stays running all day, so it is built for size (AGENTS.md, "Memory
+# rules"). The settings window is built for speed.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.release.package.rkey]
+opt-level = "z"
+
+[profile.release.package.rkey-core]
+opt-level = "z"

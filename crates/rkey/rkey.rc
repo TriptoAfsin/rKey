@@ -1,0 +1,8 @@
+// rkey.exe's resources: icons (made by tools/make_icons.py) and the manifest.
+#pragma code_page(65001)
+
+1 ICON "../../packaging/windows/rkey.ico"
+2 ICON "../../packaging/windows/tray-light.ico"
+3 ICON "../../packaging/windows/tray-dark.ico"
+
+1 24 "rkey.manifest"

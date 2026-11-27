@@ -1,0 +1,12 @@
+[package]
+name = "rkey-core"
+description = "rKey's config, shortcuts, clash checks and WinHotKey import. Pure Rust, no Win32 calls."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
