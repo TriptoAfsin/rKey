@@ -4,6 +4,16 @@ All notable changes to rKey. The format follows [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-11-27
+
+### Changed
+
+- The installer's last page offers **Open rKey**, which opens the window. The hotkeys start either way.
+
+### Fixed
+
+- Updating while rKey runs as a Windows service: setup stops rKey first and the service waits until setup is done, so no file is left in use.
+
 ## [0.1.2] - 2026-11-27
 
 ### Added
