@@ -60,6 +60,8 @@ jobs:
           }
       - name: Build with the e2e channel
         run: cargo build -p rkey -p rkey-settings -p rkey-e2e --features rkey-settings/e2e
+      - name: Pillow (E1 builds the MSIX, which resizes the tiles)
+        run: python -m pip install --quiet pillow
       - name: Flows A, C, D, E
         run: target\debug\rkey-e2e.exe --bin-dir target\debug --only A,C,D,E
       - name: Flows B and D6 (real key presses)
