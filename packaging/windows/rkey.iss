@@ -52,14 +52,38 @@ Name: "import"; Description: "Import my WinHotKey hotkeys"; Flags: checkedonce; 
 [Run]
 Filename: "{app}\rkey.exe"; Parameters: "import winhotkey"; Tasks: import; Flags: runhidden
 Filename: "{app}\rkey.exe"; Parameters: "startup enable"; Tasks: startup; Flags: runhidden
-Filename: "{app}\rkey.exe"; Description: "Start rKey now"; Flags: nowait postinstall
-Filename: "{app}\rkey-settings.exe"; Description: "Open rKey settings"; Flags: nowait postinstall unchecked
+; The hotkeys start right away (the tray icon); "Open rKey" also opens the window.
+Filename: "{app}\rkey.exe"; Flags: nowait
+Filename: "{app}\rkey-settings.exe"; Description: "Open rKey"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 Filename: "{app}\rkey.exe"; Parameters: "startup disable"; Flags: runhidden; RunOnceId: "startup"
 Filename: "taskkill.exe"; Parameters: "/IM rkey.exe /F"; Flags: runhidden; RunOnceId: "kill"
 
 [Code]
+// Before replacing files: tell the rKey service to wait (it would otherwise
+// start the old rkey.exe again within a second), then stop the running copy
+// and any open window, so nothing holds the files.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Rc: Integer;
+begin
+  Result := '';
+  if FileExists(ExpandConstant('{app}\rkey.exe')) then
+  begin
+    SaveStringToFile(ExpandConstant('{app}\updating'), 'setup', False);
+    Exec(ExpandConstant('{app}\rkey.exe'), 'quit', '', SW_HIDE, ewWaitUntilTerminated, Rc);
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM rkey-settings.exe /F', '', SW_HIDE, ewWaitUntilTerminated, Rc);
+    Sleep(700);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    DeleteFile(ExpandConstant('{app}\updating'));
+end;
+
 function HasWinHotKey: Boolean;
 begin
   Result := RegKeyExists(HKCU, 'Software\Brian Mathis\WinHotKey\Default');

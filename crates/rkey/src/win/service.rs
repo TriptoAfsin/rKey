@@ -276,6 +276,19 @@ fn last_error() -> u32 {
     unsafe { GetLastError() }
 }
 
+/// Setup is replacing rKey's files: it leaves an `updating` file next to
+/// rkey.exe while it works (packaging/windows/rkey.iss), and the service
+/// doesn't start rKey meanwhile. A marker older than 10 minutes is ignored, in
+/// case setup was killed before removing it. Setup starts rKey itself after.
+fn updating() -> bool {
+    let marker = std::path::Path::new(&exe()).with_file_name("updating");
+    std::fs::metadata(marker)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age < std::time::Duration::from_secs(600))
+}
+
 /// The rkey.exe already running in `session`, if any.
 fn daemon_in(session: u32) -> Option<u32> {
     process::pids_for_exe(&exe()).into_iter().find(|&pid| {
@@ -463,7 +476,7 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut windows_sys::core
     // switched users).
     let mut child: HANDLE = std::ptr::null_mut();
     loop {
-        if child.is_null() {
+        if child.is_null() && !updating() {
             // SAFETY: plain query.
             child = ensure_in(unsafe { WTSGetActiveConsoleSessionId() });
         }
