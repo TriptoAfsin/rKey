@@ -4,6 +4,16 @@ All notable changes to rKey. The format follows [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-11-27
+
+### Added
+
+- Settings > About has a **Docs** link to the README on GitHub.
+
+### Changed
+
+- The README covers updating, the installer's Open rKey, the service's Restart rKey and log, the close notice, and the new appearance settings.
+
 ## [0.1.4] - 2026-11-27
 
 ### Fixed

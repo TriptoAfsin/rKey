@@ -1653,6 +1653,12 @@ impl SettingsApp {
                 h_flex()
                     .flex_wrap()
                     .gap_1()
+                    .child(link(
+                        "about-docs",
+                        "Docs",
+                        IconName::BookOpen,
+                        format!("{REPO}#readme"),
+                    ))
                     .child(link("about-repo", "GitHub", IconName::GitHub, REPO.to_string()))
                     .child(link(
                         "about-notes",

@@ -24,7 +24,9 @@ Download from the [latest release](https://github.com/TriptoAfsin/rKey/releases/
 | Windows 11 on Arm (Snapdragon) | `rKey_<version>_arm64_setup.exe` |
 | Either, without installing | `rKey_<version>_<x64 or arm64>_portable.zip` |
 
-**Installer.** It installs for your account only, so it doesn't ask for administrator rights. It can start rKey when you sign in and import your WinHotKey hotkeys; both are ticked by default.
+**Installer.** It installs for your account only, so it doesn't ask for administrator rights. It can start rKey when you sign in and import your WinHotKey hotkeys; both are ticked by default. Its last page has **Open rKey**, which opens the window; the hotkeys start either way.
+
+**Updating.** Run the new installer over the old one, even while rKey is running. It stops rKey, replaces it and starts it again. If rKey runs as a Windows service, Windows asks for admin rights once, so the service can restart with the new version.
 
 **Portable zip.** Unzip it anywhere (a USB stick works) and run `rkey.exe`. The `config.toml` beside it keeps your hotkeys in that folder instead of in `%APPDATA%\rKey`.
 
@@ -32,7 +34,7 @@ Download from the [latest release](https://github.com/TriptoAfsin/rKey/releases/
 
 ### First run
 
-1. rKey sits in the tray, next to the clock. Double-click its icon, or press **Win + Ctrl + F11**, to open the rKey window.
+1. rKey sits in the tray, next to the clock. Double-click its icon, or press **Win + Ctrl + F11**, to open the rKey window. Closing the window leaves rKey in the tray, and a notification says so (you can turn that off in Settings).
 2. Coming from WinHotKey? Quit it and turn off its *Run on Windows startup*, or the two will fight over the same keys. rKey shows a warning sign next to any shortcut another program still holds.
 3. Choose **New hotkey**, press the keys you want, pick what rKey should do, and save. It works straight away.
 
@@ -40,7 +42,7 @@ Download from the [latest release](https://github.com/TriptoAfsin/rKey/releases/
 
 - **When I sign in** (the default): the small `rkey.exe` starts when you sign in. No admin rights needed.
 - **When I sign in, with admin rights**: hotkeys also type into and move admin windows. Windows asks for admin rights once, never at sign-in.
-- **As a Windows service** (with or without admin rights): the rKey service starts with Windows, starts rKey for whoever signs in, and restarts it if it ever stops. You'll find it in Services as *rKey hotkeys*.
+- **As a Windows service** (with or without admin rights): the rKey service starts with Windows, starts rKey for whoever signs in, and starts it again within a second if it ever stops, even after **Exit**. The tray menu then says *Started by the rKey service* and offers **Restart rKey**. You'll find it in Services as *rKey hotkeys*, and it notes what it does in `C:\ProgramData\rKey\service.log`.
 
 The hotkeys themselves always run in your session, because Windows only gives the keyboard to programs on your desktop; the service is what keeps them running.
 
@@ -66,10 +68,13 @@ To uninstall, use Windows Settings › Apps. Your hotkeys stay in `%APPDATA%\rKe
 - Window positions: halves, quarters, centre, next monitor, keep on top, close, or a **custom position captured from a real window**, adjusted for each monitor's scaling. Launched apps can open in a set position too
 - A keyboard view that shows which keys are yours, Windows', or free, for each modifier
 - Turn hotkeys off without deleting them, and hotkeys that only work in one app
+- Removing a hotkey asks first, and you can undo it right after
 - Open a web page, run a command hidden, switch to an app that's already open
 - Volume and media keys
 - Text with `{date}`, `{time}` and `{clipboard}`
-- Light and dark mode, following Windows and its accent colour
+- Light and dark mode, following Windows, with Windows' accent colour or one of seven others
+- Interface size (90 to 125 %) and text size, for high-resolution screens or easier reading
+- Smooth, quick motion in dialogs and views, off with one switch (or with Windows' *Animation effects*)
 - A command line for scripts and AI agents (below)
 
 ## How light is it?

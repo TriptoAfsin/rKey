@@ -4730,7 +4730,7 @@ dependencies = [
 
 [[package]]
 name = "rkey"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "embed-resource",
  "rkey-core",
@@ -4740,7 +4740,7 @@ dependencies = [
 
 [[package]]
 name = "rkey-core"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -4749,7 +4749,7 @@ dependencies = [
 
 [[package]]
 name = "rkey-e2e"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "rkey-core",
  "serde_json",
@@ -4758,7 +4758,7 @@ dependencies = [
 
 [[package]]
 name = "rkey-settings"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "embed-resource",
  "gpui",
