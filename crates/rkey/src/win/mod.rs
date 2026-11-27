@@ -33,6 +33,22 @@ pub const DAEMON_CLASS: &str = "rKey.Daemon";
 /// `COPYDATASTRUCT::dwData` for rKey's commands ("RK").
 pub const COPYDATA_TAG: usize = 0x524B;
 
+/// Whether this copy runs from the Microsoft Store's MSIX package. Startup is
+/// then the manifest's startup task, managed in Windows Settings.
+pub fn packaged() -> bool {
+    use std::sync::OnceLock;
+    use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+    static P: OnceLock<bool> = OnceLock::new();
+    *P.get_or_init(|| {
+        let mut len = 0u32;
+        // SAFETY: asks only for the length (no buffer). A packaged process
+        // answers ERROR_INSUFFICIENT_BUFFER (122), any other one
+        // APPMODEL_ERROR_NO_PACKAGE (15700).
+        let r = unsafe { GetCurrentPackageFullName(&mut len, std::ptr::null_mut()) };
+        r != 15700
+    })
+}
+
 pub fn exe_dir() -> PathBuf {
     std::env::current_exe()
         .ok()

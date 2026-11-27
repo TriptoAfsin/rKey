@@ -51,6 +51,43 @@ pub fn claim_single_instance() -> bool {
     false
 }
 
+/// Whether this copy runs from the Microsoft Store's MSIX package. Startup is
+/// then the manifest's startup task, managed in Windows Settings.
+pub fn packaged() -> bool {
+    use std::sync::OnceLock;
+    use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+    static P: OnceLock<bool> = OnceLock::new();
+    *P.get_or_init(|| {
+        let mut len = 0u32;
+        // SAFETY: asks only for the length (no buffer). A packaged process
+        // answers ERROR_INSUFFICIENT_BUFFER (122), any other one
+        // APPMODEL_ERROR_NO_PACKAGE (15700).
+        let r = unsafe { GetCurrentPackageFullName(&mut len, std::ptr::null_mut()) };
+        r != 15700
+    })
+}
+
+/// The folder Explorer should open for rKey's files. In the Store package,
+/// Windows redirects %APPDATA% writes into the package's own LocalCache.
+pub fn data_folder_for_explorer(dir: &std::path::Path) -> PathBuf {
+    if !packaged() {
+        return dir.to_path_buf();
+    }
+    use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFamilyName;
+    let mut len = 0u32;
+    // SAFETY: first asks for the length, then fills a buffer of that size.
+    unsafe { GetCurrentPackageFamilyName(&mut len, std::ptr::null_mut()) };
+    let mut buf = vec![0u16; len as usize];
+    // SAFETY: as above.
+    if unsafe { GetCurrentPackageFamilyName(&mut len, buf.as_mut_ptr()) } != 0 {
+        return dir.to_path_buf();
+    }
+    let family = String::from_utf16_lossy(&buf[..buf.len().saturating_sub(1)]);
+    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_default();
+    let redirected = local.join("Packages").join(family).join(r"LocalCache\Roaming\rKey");
+    if redirected.is_dir() { redirected } else { dir.to_path_buf() }
+}
+
 pub fn daemon_running() -> bool {
     let class = wide("rKey.Daemon");
     // SAFETY: plain lookup.

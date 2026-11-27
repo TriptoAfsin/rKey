@@ -50,6 +50,16 @@ The hotkeys always run in the user's session, in `rkey.exe`: Windows only delive
 
 Changing between them needs admin rights whenever a task or the service is involved; `startup::set` does all of it in one elevated `rkey.exe startup apply <mode>`, so Windows asks at most once. CLI: `rkey startup enable [--elevated] [--service]`, `rkey startup disable`, `rkey startup status --json`. Windows starts the service as `rkey.exe service run [--elevated]`.
 
+## Microsoft Store (MSIX)
+
+`tools/package_msix.py <version> <arch> <folder>` builds `dist/rKey_<version>_<arch>.msix` from `packaging/windows/msix/AppxManifest.xml` (release.yml runs it and keeps the result as the `rkey-msstore-<arch>` artifact; the Store signs it, so it isn't a release download). Partner Center steps live outside the repo, in `M:\Random ProjectsKey - Microsoft Store Listing`.
+
+In the package (`win::packaged()`):
+- rkey-settings.exe is the app in Start; the manifest's `windows.startupTask` starts rkey.exe at sign-in, and Windows manages it (Settings > Apps > Startup). `startup::status()` says `store` and `set()` refuses.
+- The Windows service and the admin-rights task are not offered: a packaged service needs the restricted `packagedServices`/`localSystemServices` capabilities, and the task would point at a versioned path that each update replaces.
+- %APPDATA% writes are redirected into the package's LocalCache; "Open folder" opens that real folder.
+- `rkey` in terminals is the app execution alias for rkey.exe.
+
 ## Memory rules for `rkey.exe`
 
 - `opt-level = "z"`, `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip = true`, static CRT (`-C target-feature=+crt-static`).

@@ -7,6 +7,7 @@ no image library is needed), then packs the PNGs into .ico files:
   packaging/windows/rkey.ico            app icon (exe, installer, window)
   packaging/windows/tray-light.ico      white glyph, for a dark taskbar
   packaging/windows/tray-dark.ico       dark glyph, for a light taskbar
+  assets/icon/rkey-1024.png             the master for the MSIX tiles and Store logos
 
 Run: python tools/make_icons.py
 """
@@ -88,6 +89,9 @@ def main() -> None:
     app = (ROOT / "assets/icon/rkey.svg").read_text(encoding="utf-8")
     (OUT / "rkey.ico").write_bytes(pack_ico(render(app, APP_SIZES)))
     tray = (ROOT / "assets/icon/rkey-tray.svg").read_text(encoding="utf-8")
+    # The 1024 px master that the MSIX tiles and Store logos are made from
+    # (tools/package_msix.py).
+    (ROOT / "assets/icon/rkey-1024.png").write_bytes(render(app, [1024])[1024])
     for name, colour in [("tray-light", "#FFFFFF"), ("tray-dark", "#1B1B1F")]:
         (OUT / f"{name}.ico").write_bytes(pack_ico(render(tray.replace("currentColor", colour), TRAY_SIZES)))
     for f in ["rkey.ico", "tray-light.ico", "tray-dark.ico"]:

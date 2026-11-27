@@ -137,6 +137,21 @@ jobs:
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
           & $iscc "/DAppVersion=${{ steps.v.outputs.version }}" "/DArch=${{ matrix.arch }}" "/DSourceDir=..\..\dist\rKey" packaging\windows\rkey.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # The Microsoft Store package: uploaded in Partner Center by hand (the
+      # Store signs it), so it's a workflow artifact, not a release download.
+      - name: Store package (MSIX)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          python -m pip install --quiet pillow
+          python tools/package_msix.py "${{ steps.v.outputs.version }}" "${{ matrix.arch }}" "target/${{ matrix.target }}/release"
+      - name: Store package artifact
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: rkey-msstore-${{ matrix.arch }}
+          path: dist/*.msix
+          if-no-files-found: error
       - name: Artifacts (dry run)
         if: github.event_name != 'push'
         uses: actions/upload-artifact@v4

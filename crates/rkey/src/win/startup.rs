@@ -34,6 +34,8 @@ pub enum Startup {
     Elevated,
     Service,
     ServiceElevated,
+    /// The Store package's startup task, which Windows manages.
+    Store,
 }
 
 impl Startup {
@@ -44,6 +46,7 @@ impl Startup {
             Startup::Elevated => "elevated",
             Startup::Service => "service",
             Startup::ServiceElevated => "service-elevated",
+            Startup::Store => "store",
         }
     }
     pub fn describe(self) -> &'static str {
@@ -54,6 +57,7 @@ impl Startup {
                 "rKey starts when you sign in, with admin rights (Task Scheduler)."
             }
             Startup::Service => "The rKey Windows service starts rKey for whoever signs in.",
+            Startup::Store => "Windows manages it: Settings > Apps > Startup > rKey hotkeys.",
             Startup::ServiceElevated => {
                 "The rKey Windows service starts rKey for whoever signs in, with admin rights."
             }
@@ -76,6 +80,9 @@ fn task_exists() -> bool {
 }
 
 pub fn status() -> Startup {
+    if super::packaged() {
+        return Startup::Store;
+    }
     if service::is_installed() {
         if service::is_elevated() {
             Startup::ServiceElevated
@@ -167,6 +174,9 @@ fn current_user() -> String {
 /// admin rights happens in one elevated `rkey.exe startup apply <mode>`, so
 /// Windows asks at most once.
 pub fn set(mode: Startup) -> Result<Startup, String> {
+    if super::packaged() || mode == Startup::Store {
+        return Err("In the Microsoft Store version, Windows manages this: Settings > Apps > Startup > rKey hotkeys.".into());
+    }
     let needs_admin = matches!(
         mode,
         Startup::Elevated | Startup::Service | Startup::ServiceElevated
@@ -182,6 +192,9 @@ pub fn set(mode: Startup) -> Result<Startup, String> {
 
 /// Does the work of `set`. Runs elevated when admin rights are involved.
 pub fn apply(mode: Startup) -> Result<(), String> {
+    if mode == Startup::Store {
+        return Err("Windows manages the Store version's startup.".into());
+    }
     let exe = exe();
     // Remove whatever isn't wanted.
     if !matches!(mode, Startup::Service | Startup::ServiceElevated) && service::is_installed() {
@@ -230,6 +243,7 @@ pub fn apply(mode: Startup) -> Result<(), String> {
         }
         Startup::Service => service::install(false),
         Startup::ServiceElevated => service::install(true),
+        Startup::Store => Ok(()),
     }
 }
 

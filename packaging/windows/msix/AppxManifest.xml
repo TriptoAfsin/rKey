@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-License-Identifier: GPL-3.0-or-later
+  rKey's MSIX manifest, for the Microsoft Store. tools/package_msix.py fills in
+  @VERSION@ (x.y.z.0: the Store keeps the fourth number) and @ARCH@.
+
+  Identity: Name and Publisher must be exactly what Partner Center reserved
+  for the product (Product management > Product identity). The Publisher below
+  is the TriptoAfsin account's (the same as Kitab Reader's); confirm the Name
+  once "rKey" is reserved. The Store re-signs the package with them.
+
+  Two programs, one application:
+  - rkey-settings.exe is the app people start from Start (the window).
+  - rkey.exe is the hotkey daemon. The startup task starts it at sign-in (users
+    turn it off in Settings > Apps > Startup or Task Manager), and its app
+    execution alias gives terminals the `rkey` command.
+  The Store build doesn't offer the Windows service or the admin-rights task:
+  those need restricted capabilities (packagedServices, localSystemServices)
+  or a path that changes with every update. See AGENTS.md, "Microsoft Store".
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap5 desktop desktop4 rescap">
+
+  <Identity
+    Name="TriptoAfsin.rKey"
+    Publisher="CN=83EC5113-24EF-4718-9965-289BB530FA30"
+    Version="@VERSION@"
+    ProcessorArchitecture="@ARCH@" />
+
+  <Properties>
+    <DisplayName>rKey</DisplayName>
+    <PublisherDisplayName>TriptoAfsin</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <Description>Global hotkeys for Windows: launch apps, open files and pages, type text, and snap or move windows from any key combination.</Description>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Applications>
+    <Application Id="rKey" Executable="rkey-settings.exe" EntryPoint="Windows.FullTrustApplication" desktop4:SupportsMultipleInstances="true">
+      <uap:VisualElements
+        DisplayName="rKey"
+        Description="Global hotkeys for Windows."
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" Square71x71Logo="Assets\SmallTile.png" ShortName="rKey" />
+      </uap:VisualElements>
+
+      <Extensions>
+        <!-- The hotkeys start when the user signs in. -->
+        <desktop:Extension Category="windows.startupTask" Executable="rkey.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="rKeyHotkeys" Enabled="true" DisplayName="rKey hotkeys" />
+        </desktop:Extension>
+        <!-- `rkey` in terminals: rkey.exe's command line (rkey list, rkey check...). -->
+        <uap5:Extension Category="windows.appExecutionAlias" Executable="rkey.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap5:AppExecutionAlias>
+            <uap5:ExecutionAlias Alias="rkey.exe" />
+          </uap5:AppExecutionAlias>
+        </uap5:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

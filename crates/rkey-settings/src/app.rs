@@ -1225,6 +1225,7 @@ impl SettingsApp {
             Some("on") => "Starts at sign-in",
             Some("service") => "Started by the rKey service",
             Some("service-elevated") => "Started by the rKey service, works in admin windows",
+            Some("store") => "Starts at sign-in (Windows Settings \u{203A} Apps \u{203A} Startup)",
             Some("off") => "Doesn\u{2019}t start at sign-in",
             _ => "",
         };
@@ -1344,13 +1345,14 @@ impl SettingsApp {
                     .icon(IconName::FolderOpen)
                     .label("Open folder")
                     .on_click(move |_, _, _| {
-                        let _ = std::process::Command::new("explorer.exe").arg(&dir).spawn();
+                        let folder = win::data_folder_for_explorer(&dir);
+                        let _ = std::process::Command::new("explorer.exe").arg(folder).spawn();
                     })
                     .into_any_element(),
             ))
     }
 
-    fn render_startup_choices(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_startup_choices(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         const CHOICES: [(&str, &str, &str, &[&str]); 5] = [
             (
                 "off",
@@ -1385,6 +1387,29 @@ impl SettingsApp {
         ];
         let current = self.startup.clone();
         let busy = self.startup_busy;
+        if current.as_deref() == Some("store") {
+            return v_flex()
+                .gap_2()
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(p.faint)
+                        .child("Windows starts rKey's hotkeys when you sign in. You can turn that off in Windows Settings, under Apps \u{203A} Startup."),
+                )
+                .child(
+                    h_flex().child(
+                        Button::new("open-startup-apps")
+                            .small()
+                            .outline()
+                            .icon(IconName::ExternalLink)
+                            .label("Open Startup apps")
+                            .on_click(|_, _, _| {
+                                let _ = std::process::Command::new("explorer.exe").arg("ms-settings:startupapps").spawn();
+                            }),
+                    ),
+                )
+                .into_any_element();
+        }
         v_flex()
             .gap_1()
             .children(CHOICES.iter().map(|(id, title, help, args)| {
@@ -1438,6 +1463,7 @@ impl SettingsApp {
                         .child("Changing it\u{2026} Windows may ask for admin rights."),
                 )
             })
+            .into_any_element()
     }
 
     fn render_overlay(
