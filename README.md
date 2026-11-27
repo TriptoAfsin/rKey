@@ -4,62 +4,123 @@
 
 <p align="center">Global hotkeys for Windows. A modern, lighter replacement for WinHotKey, written in Rust.</p>
 
+<p align="center">
+  <a href="https://github.com/TriptoAfsin/rKey/releases/latest"><img src="https://img.shields.io/github/v/release/TriptoAfsin/rKey?style=flat-square&label=download" alt="Download"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=flat-square" alt="Windows 10 and 11">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/TriptoAfsin/rKey?style=flat-square" alt="Licence"></a>
+</p>
+
 ---
 
-Press a key combination anywhere in Windows and rKey launches an app, opens a file, folder or web page, types text, or moves and resizes the window you're in. Everything WinHotKey does, plus a key recorder, conflict warnings, app-specific hotkeys, light and dark mode, and a command line.
+Press a key combination anywhere in Windows and rKey launches an app, opens a file, folder or web page, types text, or moves and resizes the window you're in. Everything WinHotKey does, plus a key recorder, clash warnings, window positions, app-specific hotkeys, light and dark mode, and a command line.
 
-> **Status:** early development. Nothing to download yet.
+## Install
 
-## How light is it?
+Download from the [latest release](https://github.com/TriptoAfsin/rKey/releases/latest):
 
-rKey is two programs. `rkey.exe` stays running and does the work; it has no UI framework at all. `rkey-settings.exe` is the window you edit hotkeys in, and it exits when you close it, so it uses no memory the rest of the time.
+| You have | Download |
+|---|---|
+| Windows 10 or 11 on Intel or AMD | `rKey_<version>_x64_setup.exe` |
+| Windows 11 on Arm (Snapdragon) | `rKey_<version>_arm64_setup.exe` |
+| Either, without installing | `rKey_<version>_<x64 or arm64>_portable.zip` |
 
-<!-- perf:start -->
-| Idle, 16 hotkeys registered | rKey | WinHotKey 0.70 |
-|---|---|---|
-| Memory (Task Manager's "Memory", private working set) | not measured yet | 1,444 KB |
-| Private bytes | not measured yet | 2,788 KB |
-| CPU while idle | not measured yet | 0 % |
-| Size of the program that stays running | not measured yet | 470 KB (`WinHotKey.exe`; the settings program is another 940 KB) |
+**Installer.** It installs for your account only, so it doesn't ask for administrator rights. It can start rKey when you sign in and import your WinHotKey hotkeys; both are ticked by default.
 
-*An early prototype of the daemon (three hotkeys) measured 24 KB of private working set and 1,056 KB of private bytes next to WinHotKey on the same Windows 11 machine, on 27 November 2026. The table fills in from `tools/bench.ps1` with each release.*
-<!-- perf:end -->
+**Portable zip.** Unzip it anywhere (a USB stick works) and run `rkey.exe`. The `config.toml` beside it keeps your hotkeys in that folder instead of in `%APPDATA%\rKey`.
 
-Every number here comes from [`tools/bench.ps1`](tools/bench.ps1), which starts each program with the same hotkeys, waits for it to settle, and reads Windows' own counters. Full runs are in [docs/perf](docs/perf).
+**"Windows protected your PC"?** The downloads aren't code-signed yet, so SmartScreen may warn you. Choose **More info**, then **Run anyway**. You can check any file against the SHA-256 checksums at the end of the release notes.
 
-## Features
+### First run
+
+1. rKey sits in the tray, next to the clock. Double-click its icon, or press **Win + Ctrl + F11**, to open the rKey window.
+2. Coming from WinHotKey? Quit it and turn off its *Run on Windows startup*, or the two will fight over the same keys. rKey shows a warning sign next to any shortcut another program still holds.
+3. Choose **New hotkey**, press the keys you want, pick what rKey should do, and save. It works straight away.
+
+To let hotkeys type into and move admin windows too, open Settings (the gear) and turn on **Work in admin windows too**. Windows asks for admin rights once; after that rKey starts with them at every sign-in, without asking.
+
+To uninstall, use Windows Settings › Apps. Your hotkeys stay in `%APPDATA%\rKey` in case you come back.
+
+## What it does
 
 **Everything from WinHotKey**
 
 - Alt, Ctrl, Shift and Windows with any key
-- Launch an app with arguments, a start-in folder, and normal, minimised or maximised windows
-- Open a file or a folder
-- Type text, as keystrokes or pasted
-- Maximise, minimise, restore or toggle the current window
-- See Windows' built-in shortcuts in the list
+- Launch an app with parameters, a start-in folder, and a normal, minimized or maximized window
+- Open a document or a folder
+- Type text, key by key or pasted
+- Maximize, minimize, restore or toggle the current window
+- Windows' own shortcuts listed, read-only
 - Start with Windows, tray icon
 - **Imports your WinHotKey hotkeys** in one click
 
 **And more**
 
 - Press the shortcut to record it instead of ticking boxes
-- Warns before you save when a shortcut clashes with another hotkey, a Windows key, or another program
-- Turn hotkeys off without deleting them
-- Hotkeys that only work in one app
+- Warns before you save when a shortcut clashes with another of yours, a Windows shortcut, or a program that already holds it
+- Window positions: halves, quarters, centre, next monitor, keep on top, close, or a **custom position captured from a real window**, adjusted for each monitor's scaling. Launched apps can open in a set position too
+- A keyboard view that shows which keys are yours, Windows', or free, for each modifier
+- Turn hotkeys off without deleting them, and hotkeys that only work in one app
 - Open a web page, run a command hidden, switch to an app that's already open
-- Window actions: centre, snap, move to the next monitor, always on top, set a size
 - Volume and media keys
-- Text snippets with `{date}`, `{time}` and `{clipboard}`
-- Works in admin windows too, with an optional elevated start-up task (no UAC prompt at each sign-in)
-- Light and dark mode, following Windows, using your Windows accent colour
-- Search and groups
-- A command line for scripts and AI agents: `rkey list --json`, `rkey run <id>`, `rkey import winhotkey`
+- Text with `{date}`, `{time}` and `{clipboard}`
+- Light and dark mode, following Windows and its accent colour
+- A command line for scripts and AI agents (below)
+
+## How light is it?
+
+rKey is two programs. `rkey.exe` stays running and does the work, with no UI framework at all. `rkey-settings.exe` is the window you edit hotkeys in; it exits when you close it, so it uses no memory the rest of the time.
+
+<!-- perf:start -->
+| Idle, with hotkeys registered | rKey 0.1.0 | WinHotKey 0.70 |
+|---|---|---|
+| Private bytes (memory only this program uses) | 1,720 KB | 2,704 KB |
+| CPU while idle | 0 % | 0 % |
+| Handles | 143 | 280 |
+| Size of the program that stays running | 790 KB | 470 KB (`WinHotKey.exe`) |
+| The settings window | 104 MB while open, 0 once closed | 940 KB program, while open |
+
+*Measured side by side by `tools/bench.ps1` on a Windows 11 desktop (AMD Ryzen 9 9900X) on 27 November 2026, 16 hotkeys each. Task Manager's "Memory" column is the private working set, which Windows trims the longer a program sits idle (WinHotKey read 1,444 KB one day and 20 KB after hours idle), so private bytes is the fair comparison. The settings window draws with the GPU, which costs memory while it's open; that is why it is a separate program.*
+<!-- perf:end -->
+
+Every number comes from [`tools/bench.ps1`](tools/bench.ps1), which starts each program with the same hotkeys, waits for it to settle, and reads Windows' own counters. Each release adds its build machine's numbers to its release notes.
+
+## Command line
+
+`rkey.exe` doubles as a command line. Add `--json` for output scripts and AI agents can read.
+
+```text
+rkey list --json              your hotkeys and whether each one works
+rkey check Win+Alt+K          is a shortcut free?
+rkey run <id>                 run a hotkey's action now
+rkey import winhotkey         copy your WinHotKey hotkeys in
+rkey pause | resume | reload  tell the running rKey what to do
+rkey startup enable --elevated
+rkey capture --json           click a window, get its position
+rkey --help                   everything else
+```
+
+Exit codes: 0 ok, 1 failed, 2 wrong usage, 3 not found.
+
+## Your hotkeys
+
+They live in `%APPDATA%\rKey\config.toml`, a plain text file. rKey reloads it the moment it changes, so you can edit it by hand, keep it in a dotfiles repo, or copy it to another PC.
+
+## Build it yourself
+
+You need Rust (stable) and the Visual Studio Build Tools with the C++ workload.
+
+```powershell
+cargo build --release -p rkey -p rkey-settings
+cargo test --workspace
+```
+
+The programs land in `target\release`. See [AGENTS.md](AGENTS.md) for how the code is laid out and [DESIGN.md](DESIGN.md) for the design.
 
 ## Built with
 
 - [Rust](https://www.rust-lang.org/)
-- [`windows-sys`](https://crates.io/crates/windows-sys) for the daemon: Win32 directly, nothing in between
-- [GPUI](https://www.gpui.rs/), the GPU UI framework from the Zed editor, for the settings window
+- [`windows-sys`](https://crates.io/crates/windows-sys) for `rkey.exe`: Win32 directly, nothing in between
+- [GPUI](https://www.gpui.rs/), the GPU UI framework from the Zed editor, with [gpui-component](https://github.com/longbridge/gpui-component), for the settings window
 
 ## Licence
 

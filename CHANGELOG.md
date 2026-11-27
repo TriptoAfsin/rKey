@@ -4,6 +4,10 @@ All notable changes to rKey. The format follows [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-27
+
+The first release: hotkeys, the tray icon, the settings window and the command line.
+
 ### Added
 
 - The settings window (`rkey-settings.exe`, GPUI with gpui-component): WinHotKey's toolbar, list and edit dialog made modern, a key recorder, clash warnings (including shortcuts another program holds), window positions with a picker and window capture, an optional keyboard view, settings for start-up, theme and WinHotKey import, light and dark mode with the Windows accent colour, and a window that remembers where it was on any monitor. Dialogs never cover the title bar, so the window can always be dragged.

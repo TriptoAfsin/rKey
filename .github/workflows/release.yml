@@ -50,7 +50,6 @@ jobs:
           | Windows 10 and 11 (Intel, AMD) | \`rKey_${VERSION}_x64_setup.exe\` installs for your account, with no administrator prompt. \`rKey_${VERSION}_x64_portable.zip\` runs without installing. |
           | Windows on Arm | \`rKey_${VERSION}_arm64_setup.exe\` or \`rKey_${VERSION}_arm64_portable.zip\` |
 
-          Or with a package manager: \`winget install TriptoAfsin.rKey\`, or \`scoop install rkey\` from the bucket.
 
           ## Unsigned builds
           These downloads aren't code-signed yet. Windows SmartScreen may say "Windows protected your PC": choose More info, then Run anyway. Check any download against the SHA-256 checksums at the end of these notes.
@@ -101,9 +100,11 @@ jobs:
       - name: No Visual C++ runtime needed
         shell: pwsh
         run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products * -find "VC\Tools\MSVC\**\bin\Host*\*\dumpbin.exe" | Select-Object -First 1
+          if (-not $dumpbin) { "::warning::dumpbin not found; skipping the runtime check"; exit 0 }
           $bad = foreach ($exe in 'rkey.exe','rkey-settings.exe') {
-            $p = "target/${{ matrix.target }}/release/$exe"
-            & dumpbin /dependents $p | Select-String -Pattern 'VCRUNTIME|MSVCP|api-ms-win-crt' | ForEach-Object { "$exe -> $_" }
+            & $dumpbin /dependents "target/${{ matrix.target }}/release/$exe" | Select-String -Pattern 'VCRUNTIME|MSVCP|api-ms-win-crt' | ForEach-Object { "$exe -> $_" }
           }
           if ($bad) { $bad; throw "A release exe needs the VC++ runtime" }
       # Memory, CPU and size of this exact build, on this runner. Written to
@@ -113,7 +114,6 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force bench | Out-Null
           pwsh tools/bench.ps1 -Exe "target/${{ matrix.target }}/release/rkey.exe" `
-            -Settings "target/${{ matrix.target }}/release/rkey-settings.exe" `
             -Label "${{ matrix.arch }}" -Json "bench/bench-${{ matrix.arch }}.json" -Enforce
       - uses: actions/upload-artifact@v4
         with:

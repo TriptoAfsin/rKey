@@ -50,7 +50,7 @@ Name: "startup"; Description: "Start rKey when I sign in"; Flags: checkedonce
 Name: "import"; Description: "Import my WinHotKey hotkeys"; Flags: checkedonce; Check: HasWinHotKey
 
 [Run]
-Filename: "{app}\rkey.exe"; Parameters: "import winhotkey --quiet"; Tasks: import; Flags: runhidden
+Filename: "{app}\rkey.exe"; Parameters: "import winhotkey"; Tasks: import; Flags: runhidden
 Filename: "{app}\rkey.exe"; Parameters: "startup enable"; Tasks: startup; Flags: runhidden
 Filename: "{app}\rkey.exe"; Description: "Start rKey now"; Flags: nowait postinstall
 Filename: "{app}\rkey-settings.exe"; Description: "Open rKey settings"; Flags: nowait postinstall unchecked
