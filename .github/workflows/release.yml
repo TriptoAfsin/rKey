@@ -1,0 +1,256 @@
+name: Release
+
+# A v* tag builds every download, measures it, and publishes the release
+# (modelled on Kitab's). Run it by hand with dry_run to build the downloads as
+# workflow artifacts only, without touching releases.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build the downloads as workflow artifacts; don't publish
+        type: boolean
+        default: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # One draft release, made before any build starts, so the parallel builds
+  # upload into the same release.
+  create-release:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      release_id: ${{ steps.create.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create the draft release
+        id: create
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION=${TAG#v}
+          NOTES=$(sed -n "/## \[$VERSION\]/,/## \[/p" CHANGELOG.md | sed '$d' | tail -n +2)
+          if [ -z "$NOTES" ]; then
+            NOTES="See CHANGELOG.md for details."
+          fi
+          cat > body.md <<EOF
+          $NOTES
+
+          ## Downloads
+          | System | File |
+          |---|---|
+          | Windows 10 and 11 (Intel, AMD) | \`rKey_${VERSION}_x64_setup.exe\` installs for your account, with no administrator prompt. \`rKey_${VERSION}_x64_portable.zip\` runs without installing. |
+          | Windows on Arm | \`rKey_${VERSION}_arm64_setup.exe\` or \`rKey_${VERSION}_arm64_portable.zip\` |
+
+          Or with a package manager: \`winget install TriptoAfsin.rKey\`, or \`scoop install rkey\` from the bucket.
+
+          ## Unsigned builds
+          These downloads aren't code-signed yet. Windows SmartScreen may say "Windows protected your PC": choose More info, then Run anyway. Check any download against the SHA-256 checksums at the end of these notes.
+          EOF
+          ID=$(gh api -X POST "repos/${{ github.repository }}/releases" \
+            -f tag_name="$TAG" -f name="rKey $VERSION" \
+            -F draft=true -F prerelease=false -F body=@body.md --jq .id)
+          echo "id=$ID" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: create-release
+    if: always() && (needs.create-release.result == 'success' || needs.create-release.result == 'skipped')
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            arch: x64
+            target: x86_64-pc-windows-msvc
+          - os: windows-11-arm
+            arch: arm64
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.arch }}
+      - name: Version
+        id: v
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)-dev" >> "$GITHUB_OUTPUT"
+          fi
+      # C runtime linked in, so no VC++ Redistributable is needed.
+      - name: Build
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release --target ${{ matrix.target }} -p rkey -p rkey-settings
+      - name: No Visual C++ runtime needed
+        shell: pwsh
+        run: |
+          $bad = foreach ($exe in 'rkey.exe','rkey-settings.exe') {
+            $p = "target/${{ matrix.target }}/release/$exe"
+            & dumpbin /dependents $p | Select-String -Pattern 'VCRUNTIME|MSVCP|api-ms-win-crt' | ForEach-Object { "$exe -> $_" }
+          }
+          if ($bad) { $bad; throw "A release exe needs the VC++ runtime" }
+      # Memory, CPU and size of this exact build, on this runner. Written to
+      # bench/ for the release notes and the README (see the readme job).
+      - name: Measure
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force bench | Out-Null
+          pwsh tools/bench.ps1 -Exe "target/${{ matrix.target }}/release/rkey.exe" `
+            -Settings "target/${{ matrix.target }}/release/rkey-settings.exe" `
+            -Label "${{ matrix.arch }}" -Json "bench/bench-${{ matrix.arch }}.json" -Enforce
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench-${{ matrix.arch }}
+          path: bench/*.json
+      - name: Portable zip
+        shell: pwsh
+        run: |
+          $v = "${{ steps.v.outputs.version }}"; $a = "${{ matrix.arch }}"
+          $dir = "dist/rKey"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/rkey.exe", "target/${{ matrix.target }}/release/rkey-settings.exe", LICENSE, README.md $dir
+          # An empty config.toml next to rkey.exe turns on portable mode (AGENTS.md).
+          New-Item -ItemType File "$dir/config.toml" | Out-Null
+          Compress-Archive -Path "$dir/*" -DestinationPath "dist/rKey_${v}_${a}_portable.zip"
+          Remove-Item "$dir/config.toml"
+      - name: Installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=${{ steps.v.outputs.version }}" "/DArch=${{ matrix.arch }}" "/DSourceDir=..\..\dist\rKey" packaging\windows\rkey.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Artifacts (dry run)
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rkey-${{ matrix.arch }}
+          path: |
+            dist/*.zip
+            dist/*.exe
+      - name: Upload to the release
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for f in dist/*.zip dist/*.exe; do
+            name=$(basename "$f")
+            gh api -X POST "https://uploads.github.com/repos/${{ github.repository }}/releases/${{ needs.create-release.outputs.release_id }}/assets?name=$name" \
+              -H "Content-Type: application/octet-stream" --input "$f" --jq .name
+          done
+
+  # Checksums and the measured numbers go into the notes, then publish.
+  publish:
+    needs: [create-release, build]
+    if: always() && github.event_name == 'push' && needs.create-release.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bench-*
+          merge-multiple: true
+          path: bench
+      - name: Checksums, numbers and publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          ID: ${{ needs.create-release.outputs.release_id }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir dl
+          gh api "repos/$REPO/releases/$ID/assets" --paginate --jq '.[] | "\(.id)\t\(.name)"' |
+            while IFS=$'\t' read -r asset name; do
+              [ "$name" = "SHA256SUMS.txt" ] && continue
+              gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$asset" > "dl/$name"
+            done
+          (cd dl && sha256sum -- * | sort -k2) > SHA256SUMS.txt
+          OLD=$(gh api "repos/$REPO/releases/$ID/assets" --paginate --jq '.[] | select(.name == "SHA256SUMS.txt") | .id')
+          if [ -n "$OLD" ]; then gh api -X DELETE "repos/$REPO/releases/assets/$OLD"; fi
+          gh api -X POST "https://uploads.github.com/repos/$REPO/releases/$ID/assets?name=SHA256SUMS.txt" \
+            -H "Content-Type: text/plain" --input SHA256SUMS.txt --jq .name
+          # The notes without sections from an earlier run, then this run's.
+          gh api "repos/$REPO/releases/$ID" --jq .body | sed '/^## Measured on the build machine$/,$d' > body.md
+          {
+            printf '\n## Measured on the build machine\n\n'
+            printf 'GitHub-hosted runner, idle with the sample config (16 hotkeys), by tools/bench.ps1.\n\n'
+            printf '| Build | Private working set | Private bytes | Idle CPU | rkey.exe size | Settings window open |\n|---|---|---|---|---|---|\n'
+            for f in bench/bench-*.json; do
+              jq -r '"| \(.label) | \(.daemon.private_ws_kb) KB | \(.daemon.private_kb) KB | \(.daemon.cpu_pct) % | \(.daemon.exe_kb) KB | \(.settings.private_kb // "n/a") KB |"' "$f"
+            done
+            printf '\n## SHA-256 checksums\n\n```\n%s\n```\n' "$(cat SHA256SUMS.txt)"
+          } >> body.md
+          gh api -X PATCH "repos/$REPO/releases/$ID" -f tag_name="$TAG" -F body=@body.md \
+            -F draft=false -f make_latest=true --jq .html_url
+
+  # The README's "How light is it?" table follows each stable release: the x64
+  # numbers replace the block between <!-- perf:start --> and <!-- perf:end -->,
+  # and the full run is kept in docs/perf/<tag>.json.
+  readme:
+    needs: [publish]
+    if: always() && github.event_name == 'push' && needs.publish.result == 'success' && !contains(github.ref_name, '-')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bench-*
+          merge-multiple: true
+          path: bench
+      - name: Update the README numbers
+        shell: pwsh
+        run: |
+          Copy-Item bench/bench-x64.json "docs/perf/${{ github.ref_name }}.json"
+          pwsh tools/update_readme_perf.ps1 -Json bench/bench-x64.json -Tag "${{ github.ref_name }}"
+          git diff --quiet
+          if ($LASTEXITCODE -eq 0) { "README already has these numbers"; exit 0 }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md docs/perf
+          git commit -m "docs: performance numbers for ${{ github.ref_name }}"
+          git push origin HEAD:main
+
+  # winget follows the release. WINGET_TOKEN: a classic token with public_repo
+  # scope that can open PRs on microsoft/winget-pkgs from your fork.
+  winget:
+    needs: [publish]
+    if: always() && github.event_name == 'push' && needs.publish.result == 'success' && !contains(github.ref_name, '-')
+    runs-on: windows-latest
+    steps:
+      - name: Submit to winget
+        shell: pwsh
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if (-not $env:WINGET_TOKEN) { "::warning::WINGET_TOKEN isn't set; skipping winget"; exit 0 }
+          $v = $env:TAG.TrimStart('v')
+          $base = "https://github.com/${{ github.repository }}/releases/download/$env:TAG"
+          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          ./wingetcreate.exe update TriptoAfsin.rKey --version $v --submit --token $env:WINGET_TOKEN `
+            --urls "$base/rKey_${v}_x64_setup.exe|x64" "$base/rKey_${v}_arm64_setup.exe|arm64"

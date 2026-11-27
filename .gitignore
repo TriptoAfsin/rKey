@@ -1,0 +1,9 @@
+/target
+/dist
+/vendor
+/bench
+*.pdb
+*.ico
+!packaging/windows/*.ico
+.claude/settings.local.json
+.claude/worktrees/

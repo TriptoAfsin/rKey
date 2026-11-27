@@ -1,0 +1,92 @@
+# The config tools/bench.ps1 runs rkey.exe with: 16 hotkeys, the same count as the
+# WinHotKey setup it's compared against. Also the reference for the config format.
+# Uses Ctrl+Alt+Shift+F13..F24 and a few letters, so nothing clashes on a CI runner.
+version = 1
+
+[settings]
+theme = "system"          # system | light | dark
+show_builtin = true       # list Windows' own Win+ keys (read-only)
+settings_hotkey = "Win+Ctrl+F11"
+
+[[hotkey]]
+id = "explorer"
+keys = "Ctrl+Alt+Shift+F13"
+name = "Windows Explorer"
+action = { type = "launch", path = "C:\\Windows\\explorer.exe" }
+
+[[hotkey]]
+id = "notepad"
+keys = "Ctrl+Alt+Shift+F14"
+action = { type = "launch", path = "C:\\Windows\\System32\\notepad.exe", args = "", start_in = "", show = "normal", if_running = "switch" }
+
+[[hotkey]]
+id = "windows-folder"
+keys = "Ctrl+Alt+Shift+F15"
+action = { type = "open_folder", path = "C:\\Windows" }
+
+[[hotkey]]
+id = "hosts"
+keys = "Ctrl+Alt+Shift+F16"
+action = { type = "open_file", path = "C:\\Windows\\System32\\drivers\\etc\\hosts" }
+
+[[hotkey]]
+id = "docs"
+keys = "Ctrl+Alt+Shift+F17"
+action = { type = "open_url", url = "https://github.com/TriptoAfsin/rKey" }
+
+[[hotkey]]
+id = "date"
+keys = "Ctrl+Alt+Shift+F18"
+action = { type = "type_text", text = "{date}", method = "keys" }
+
+[[hotkey]]
+id = "maximize"
+keys = "Ctrl+Alt+Shift+F19"
+action = { type = "window", op = "toggle_maximize" }
+
+[[hotkey]]
+id = "minimize"
+keys = "Ctrl+Alt+Shift+F20"
+action = { type = "window", op = "minimize" }
+
+[[hotkey]]
+id = "center"
+keys = "Ctrl+Alt+Shift+F21"
+action = { type = "window", op = "center" }
+
+[[hotkey]]
+id = "on-top"
+keys = "Ctrl+Alt+Shift+F22"
+action = { type = "window", op = "on_top" }
+
+[[hotkey]]
+id = "next-monitor"
+keys = "Ctrl+Alt+Shift+F23"
+action = { type = "window", op = "next_monitor" }
+
+[[hotkey]]
+id = "mute"
+keys = "Ctrl+Alt+Shift+F24"
+action = { type = "media", op = "mute" }
+
+[[hotkey]]
+id = "cmd-hidden"
+keys = "Ctrl+Alt+Shift+Q"
+action = { type = "run", command = "cmd /c echo rkey", hidden = true }
+
+[[hotkey]]
+id = "desktop"
+keys = "Ctrl+Alt+Shift+W"
+action = { type = "desktop", op = "toggle" }
+
+[[hotkey]]
+id = "only-in-notepad"
+keys = "Ctrl+Alt+Shift+Y"
+only_in = ["notepad.exe"]
+action = { type = "type_text", text = "Hello from rKey", method = "paste" }
+
+[[hotkey]]
+id = "off"
+keys = "Ctrl+Alt+Shift+Z"
+enabled = false
+action = { type = "launch", path = "C:\\Windows\\System32\\calc.exe" }

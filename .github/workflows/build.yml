@@ -1,0 +1,62 @@
+name: Build
+
+# Only for releases (a v* tag), pull requests, or by hand. rKey is Windows-only,
+# so one Windows runner covers the checks.
+on:
+  push:
+    tags:
+      - 'v*'
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
+      # The daemon's size and idle memory are a feature: fail the build if they
+      # pass the ceilings in tools/bench.ps1 (AGENTS.md, "The one rule").
+      - name: Release build
+        run: cargo build --release -p rkey -p rkey-settings
+      - name: Memory and CPU ceilings
+        shell: pwsh
+        run: pwsh tools/bench.ps1 -Exe target/release/rkey.exe -Enforce
+
+  # rkey-core is pure Rust, so its tests also run on Linux (cheap and fast).
+  core:
+    name: Core tests (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+      - run: cargo test -p rkey-core
+
+  deny:
+    name: cargo deny
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - run: cargo deny check licenses bans sources

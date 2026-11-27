@@ -1,0 +1,846 @@
+<title>rKey prototype</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: WinHotKey's own shape, modernised — toolbar, one list (Hotkey / Action / Target), a dialog to edit, and an optional keyboard view. Tokens mirror DESIGN.md. */
+:root {
+  --desk: #E9EBF1;
+  --bg: #FBFBFD; --panel: #F3F4F8; --raised: #FFFFFF; --hover: #EEF0F5;
+  --line: #E3E5EC; --text: #15171C; --muted: #555B69; --faint: #6B7180;
+  --accent: #2F5BEA; --on-accent: #FFFFFF; --sel: rgba(47,91,234,.10); --accent-edge: #1E44C4;
+  --keycap: #FFFFFF; --keycap-edge: #C9CED9; --keycap-line: #D9DDE6;
+  --res: #ECEEF3; --res-ink: #6B7180;
+  --spark: #E59400; --ok: #1F9D63; --warn: #A86A0B; --bad: #C9302C;
+  --scrim: rgba(20,22,32,.32);
+  --float: 0 0 0 1px rgba(20,22,40,.06), 0 8px 24px rgba(20,22,40,.10);
+  --modal: 0 0 0 1px rgba(20,22,40,.08), 0 24px 64px rgba(20,22,40,.22);
+  --window: 0 0 0 1px rgba(20,22,40,.10), 0 24px 60px rgba(20,22,40,.16);
+  --close-hover: #C42B1C; --close-ink: #FFFFFF;
+  --ui: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", Inter, system-ui, sans-serif;
+  --display: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", Inter, system-ui, sans-serif;
+  --mono: "Cascadia Mono", "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --desk: #08090B;
+  --bg: #121317; --panel: #0E0F12; --raised: #1C1E24; --hover: #1A1C21;
+  --line: #26282F; --text: #ECEDF1; --muted: #A3A7B3; --faint: #8D919D;
+  --accent: #7C9BFF; --on-accent: #0B1230; --sel: rgba(124,155,255,.16); --accent-edge: #4D6FE0;
+  --keycap: #24272F; --keycap-edge: #0A0B0E; --keycap-line: #363A44;
+  --res: #17191E; --res-ink: #7F8491;
+  --spark: #FFB020; --ok: #4CC38A; --warn: #E6B450; --bad: #F06A6A;
+  --scrim: rgba(0,0,0,.55);
+  --float: 0 0 0 1px rgba(0,0,0,.6), 0 12px 32px rgba(0,0,0,.45);
+  --modal: 0 0 0 1px rgba(255,255,255,.06), 0 24px 64px rgba(0,0,0,.6);
+  --window: 0 0 0 1px rgba(255,255,255,.06), 0 24px 60px rgba(0,0,0,.6);
+  color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --desk: #08090B;
+  --bg: #121317; --panel: #0E0F12; --raised: #1C1E24; --hover: #1A1C21;
+  --line: #26282F; --text: #ECEDF1; --muted: #A3A7B3; --faint: #8D919D;
+  --accent: #7C9BFF; --on-accent: #0B1230; --sel: rgba(124,155,255,.16); --accent-edge: #4D6FE0;
+  --keycap: #24272F; --keycap-edge: #0A0B0E; --keycap-line: #363A44;
+  --res: #17191E; --res-ink: #7F8491;
+  --spark: #FFB020; --ok: #4CC38A; --warn: #E6B450; --bad: #F06A6A;
+  --scrim: rgba(0,0,0,.55);
+  --float: 0 0 0 1px rgba(0,0,0,.6), 0 12px 32px rgba(0,0,0,.45);
+  --modal: 0 0 0 1px rgba(255,255,255,.06), 0 24px 64px rgba(0,0,0,.6);
+  --window: 0 0 0 1px rgba(255,255,255,.06), 0 24px 60px rgba(0,0,0,.6);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { overflow-x: clip; }
+body { background: var(--desk); color: var(--text); font: 13px/1.45 var(--ui); padding-block: 20px 28px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mono { font-family: var(--mono); font-size: 12px; }
+
+.intro { max-width: 1040px; margin: 0 auto 16px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.intro img { width: 44px; height: 44px; }
+.intro h1 { font: 600 20px/1.2 var(--display); margin: 0; }
+.intro p { margin: 2px 0 0; color: var(--muted); max-width: 64ch; }
+.intro .grow { flex: 1; min-width: 220px; }
+.seg { display: inline-flex; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 2px; gap: 2px; }
+.seg button { border: 0; background: transparent; padding: 5px 12px; border-radius: 6px; cursor: pointer; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+.seg button[aria-pressed="true"] { background: var(--raised); color: var(--text); box-shadow: 0 0 0 1px var(--line); }
+
+/* Window */
+.win { max-width: 1040px; height: 640px; margin: 0 auto; background: var(--bg); border-radius: 10px; box-shadow: var(--window);
+  display: grid; grid-template-rows: 40px auto 1fr 28px; overflow: hidden; position: relative; }
+.titlebar { background: var(--panel); display: flex; align-items: center; }
+.brand { display: flex; align-items: center; gap: 8px; padding-left: 14px; font-weight: 600; flex: 1; }
+.brand img { width: 16px; height: 16px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); padding: 3px 10px; border-radius: 99px; border: 1px solid var(--line); background: var(--raised); cursor: pointer; margin-right: 8px; }
+.pill svg { color: var(--ok); }
+.pill.paused svg { color: var(--faint); }
+.caps { display: flex; }
+.caps span { width: 46px; height: 40px; display: grid; place-items: center; color: var(--muted); }
+.caps span:last-child:hover { background: var(--close-hover); color: var(--close-ink); }
+.caps span:not(:last-child):hover { background: var(--hover); }
+
+.toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.toolbar .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+.toolbar .grow { flex: 1; }
+.btn { height: 30px; padding: 0 12px; border-radius: 6px; border: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.06); }
+.btn.secondary { background: var(--raised); box-shadow: 0 0 0 1px var(--keycap-line), 0 1px 0 var(--keycap-edge); }
+.btn.secondary:hover:not(:disabled) { background: var(--hover); }
+.btn.ghost { background: transparent; color: var(--muted); }
+.btn.ghost:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.btn.danger { background: transparent; color: var(--bad); }
+.btn.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 10%, transparent); }
+.search { position: relative; width: 220px; }
+.btn.icon { width: 30px; padding: 0; justify-content: center; }
+.seg button:has(svg:only-child) { padding: 5px 8px; }
+[data-tip] { position: relative; }
+[data-tip]::after { content: attr(data-tip); position: absolute; top: calc(100% + 6px); left: 50%; translate: -50% 0; background: var(--text); color: var(--bg); font-size: 12px; font-weight: 400; padding: 4px 8px; border-radius: 5px; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .12s ease-out .35s; z-index: 20; }
+[data-tip]:hover::after, [data-tip]:focus-visible::after { opacity: 1; }
+.namecell { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.warnbtn { border: 0; background: transparent; color: var(--warn); padding: 2px; border-radius: 4px; cursor: help; display: inline-grid; place-items: center; flex: none; position: relative; }
+.warnbtn:hover { background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.warnbtn .tipbox { position: absolute; left: 50%; bottom: calc(100% + 8px); translate: -50% 0; width: max-content; max-width: 260px; background: var(--raised); color: var(--text); box-shadow: var(--float); border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.4; text-align: left; white-space: normal; opacity: 0; pointer-events: none; transition: opacity .12s ease-out; z-index: 20; }
+.warnbtn .tipbox b { color: var(--warn); font-weight: 600; display: block; margin-bottom: 2px; }
+.warnbtn:hover .tipbox, .warnbtn:focus-visible .tipbox { opacity: 1; }
+td { overflow: visible; }
+td .tgt, td .name { overflow: hidden; }
+.search input { width: 100%; height: 30px; border-radius: 6px; border: 1px solid var(--line); background: var(--raised); padding: 0 10px 0 30px; }
+.search svg { position: absolute; left: 10px; top: 8px; color: var(--faint); }
+
+.content { min-height: 0; position: relative; display: flex; flex-direction: column; }
+
+/* List */
+.list { overflow: auto; flex: 1; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+th { text-align: left; font-weight: 500; font-size: 12px; color: var(--faint); padding: 8px 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 1; }
+td { padding: 0 16px; height: 46px; border-bottom: 1px solid var(--line); vertical-align: middle; overflow: visible; }
+tr.r:has(.warnbtn:hover), tr.r:has(.warnbtn:focus-visible) { position: relative; z-index: 3; }
+tr.r { cursor: default; }
+tr.r:hover td { background: var(--hover); }
+tr.r[aria-selected="true"] td { background: var(--sel); }
+tr.r.off td { color: var(--faint); }
+tr.r.off kbd { background: transparent; box-shadow: 0 0 0 1px var(--keycap-line); }
+.hk { display: flex; align-items: center; gap: 10px; }
+.hk .ico { width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; background: var(--panel); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); flex: none; }
+.keys { display: flex; gap: 4px; flex-wrap: nowrap; align-items: center; }
+kbd { font: 600 12px/1 var(--ui); font-variant-numeric: tabular-nums; background: var(--keycap); color: var(--text); border-radius: 5px; padding: 5px 7px 4px; min-width: 24px; text-align: center;
+  box-shadow: 0 0 0 1px var(--keycap-line), 0 2px 0 var(--keycap-edge); display: inline-flex; align-items: center; justify-content: center; margin-bottom: 2px; white-space: nowrap; }
+kbd svg { width: 11px; height: 11px; }
+.name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.act { color: var(--muted); white-space: nowrap; }
+.tgt { color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tgt .mono { font-size: 11.5px; }
+.why { font-size: 12px; display: flex; gap: 6px; align-items: center; color: var(--warn); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+tr.group td { height: 34px; background: var(--panel); color: var(--faint); font-size: 12px; font-weight: 500; }
+tr.group button { border: 0; background: transparent; color: var(--faint); cursor: pointer; padding: 0; display: inline-flex; gap: 6px; align-items: center; font-weight: 500; }
+tr.group button:hover { color: var(--text); }
+tr.b td { color: var(--faint); height: 40px; }
+tr.b kbd { background: var(--res); box-shadow: 0 0 0 1px var(--keycap-line); color: var(--res-ink); }
+.lock { color: var(--faint); display: grid; place-items: center; }
+tr.r.fired kbd { animation: fire .6s ease-out; }
+@keyframes fire { 0% { box-shadow: 0 0 0 2px var(--spark), 0 2px 0 var(--keycap-edge); } 100% { box-shadow: 0 0 0 1px var(--keycap-line), 0 2px 0 var(--keycap-edge); } }
+
+.switch { width: 36px; height: 20px; border-radius: 99px; border: 1px solid var(--faint); background: transparent; position: relative; cursor: pointer; flex: none; padding: 0; }
+.switch::after { content: ""; position: absolute; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); top: 3px; left: 3px; transition: transform .14s ease-out; }
+.switch[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
+.switch[aria-checked="true"]::after { background: var(--on-accent); transform: translateX(16px); }
+.empty { padding: 48px 24px; text-align: center; color: var(--faint); }
+
+/* Keyboard view */
+.kbview { flex: 1; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.layers { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.layers .lbl { color: var(--faint); font-size: 12px; margin-right: 4px; }
+.layer { border: 1px solid var(--line); background: var(--raised); border-radius: 6px; height: 28px; padding: 0 10px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; color: var(--muted); }
+.layer .c { font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.layer[aria-pressed="true"] { border-color: var(--accent); color: var(--text); box-shadow: 0 0 0 1px var(--accent); background: var(--sel); }
+.kb { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 6px; max-width: 920px; }
+.krow { display: flex; gap: 6px; }
+.k { flex: 1 1 0; min-width: 0; height: 52px; border-radius: 7px; border: 0; background: var(--keycap); box-shadow: 0 0 0 1px var(--keycap-line), 0 2px 0 var(--keycap-edge); cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; padding: 6px 7px; text-align: left; overflow: hidden; }
+.k .lg { font-weight: 600; font-size: 12px; line-height: 1; }
+.k .fn { font-size: 10.5px; line-height: 1.15; color: var(--faint); width: 100%; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.k:hover { background: var(--hover); }
+.k.bound { background: var(--accent); color: var(--on-accent); box-shadow: 0 0 0 1px var(--accent-edge), 0 2px 0 var(--accent-edge); }
+.k.bound .fn { color: var(--on-accent); opacity: .9; }
+.k.res { background: var(--res); box-shadow: 0 0 0 1px var(--keycap-line); color: var(--res-ink); }
+.k.res .fn { color: var(--res-ink); }
+.k.mod { background: transparent; box-shadow: inset 0 0 0 1px var(--keycap-line); color: var(--faint); cursor: default; }
+.k.mod.held { background: var(--text); color: var(--bg); box-shadow: none; }
+.w15 { flex-grow: 1.5 !important; } .w2 { flex-grow: 2 !important; } .w25 { flex-grow: 2.5 !important; } .w6 { flex-grow: 6 !important; }
+.legend { display: flex; gap: 16px; font-size: 12px; color: var(--faint); flex-wrap: wrap; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 6px; box-shadow: 0 0 0 1px var(--keycap-line); }
+.legend .i-b { background: var(--accent); } .legend .i-r { background: var(--res); } .legend .i-f { background: var(--keycap); }
+
+/* Window position: a tiny screen with the window's spot filled in */
+.ps { display: block; flex: none; }
+.ps .ps-screen { fill: var(--bg); stroke: var(--faint); stroke-width: 1; }
+.ps .ps-win { fill: var(--accent); }
+.ps .ps-win.dashed { fill-opacity: .45; }
+.ps .ps-ghost { fill: none; stroke: var(--faint); stroke-width: 1; }
+.ps .dashed { stroke-dasharray: 2 2; }
+.ps .ps-line { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+tr.r.off .ps .ps-win { fill: var(--faint); }
+.poscell { display: inline-flex; border-radius: 4px; padding: 2px; cursor: default; }
+.nopos { color: var(--faint); padding-left: 14px; }
+.ptiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.ptiles.six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ptile { border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 8px 4px 6px; display: flex; flex-direction: column; align-items: center; gap: 5px; cursor: pointer; font-size: 11px; color: var(--muted); line-height: 1.15; text-align: center; }
+.ptile:hover { background: var(--hover); }
+.ptile[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: var(--sel); color: var(--text); }
+.capture { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-top: 4px; }
+.capvals { display: flex; gap: 10px; align-items: center; }
+
+/* Dialog */
+.scrim { position: absolute; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: 8; padding: 16px; }
+.dialog { background: var(--raised); border-radius: 10px; box-shadow: var(--modal); width: 460px; max-width: 100%; max-height: 100%; display: flex; flex-direction: column; }
+.dialog.wide { width: 560px; }
+.dhead { display: flex; align-items: center; gap: 8px; padding: 14px 16px 8px; }
+.dhead h2 { font: 600 16px/1.2 var(--display); margin: 0; flex: 1; }
+.dbody { overflow: auto; padding: 4px 16px 16px; display: flex; flex-direction: column; gap: 14px; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field > label, .lbl { font-size: 12px; font-weight: 600; color: var(--muted); }
+.inp { height: 32px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); padding: 0 10px; width: 100%; min-width: 0; }
+textarea.inp { height: 76px; padding: 8px 10px; resize: vertical; font-family: var(--mono); font-size: 12px; }
+.inp:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 1px var(--accent); }
+.withbtn { display: flex; gap: 6px; }
+.recorder { border-radius: 8px; border: 1px dashed var(--keycap-line); background: var(--bg); min-height: 58px; display: flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; padding: 10px; }
+.recorder:focus { outline: none; border: 1px solid var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.recorder .hint { color: var(--faint); }
+.recorder kbd { font-size: 14px; padding: 8px 10px 7px; min-width: 34px; }
+.mods { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 12.5px; }
+.mods label { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
+.mods select { height: 28px; border-radius: 5px; border: 1px solid var(--line); background: var(--bg); padding: 0 4px; }
+.verdict { font-size: 12px; display: flex; gap: 6px; align-items: flex-start; color: var(--faint); }
+.verdict.ok { color: var(--ok); } .verdict.warn { color: var(--warn); } .verdict.bad { color: var(--bad); }
+.verdict svg { flex: none; margin-top: 2px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { font: 12px var(--mono); border: 1px solid var(--line); border-radius: 99px; padding: 2px 8px; background: var(--bg); cursor: pointer; color: var(--muted); }
+.chip:hover { color: var(--text); border-color: var(--faint); }
+.radios { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; }
+.radios label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.rule { border: 0; border-top: 1px solid var(--line); margin: 0; }
+details.more summary { cursor: pointer; font-weight: 600; color: var(--muted); font-size: 12px; list-style: none; display: flex; gap: 6px; align-items: center; }
+details.more summary::before { content: "›"; display: inline-block; transition: transform .12s; font-size: 14px; }
+details.more[open] summary::before { transform: rotate(90deg); }
+details.more .inner { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.dfoot { border-top: 1px solid var(--line); padding: 12px 16px; display: flex; gap: 8px; align-items: center; }
+.dfoot .grow { flex: 1; }
+.confirm { background: color-mix(in srgb, var(--bad) 8%, var(--raised)); border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent); border-radius: 8px; padding: 10px 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.confirm span { flex: 1; min-width: 140px; }
+
+.sgroup { display: flex; flex-direction: column; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.sgroup:last-child { border-bottom: 0; padding-bottom: 0; }
+.sgroup h3 { font: 600 13px/1.2 var(--display); margin: 0; }
+.srow { display: flex; gap: 16px; align-items: center; justify-content: space-between; }
+.srow .t { min-width: 0; }
+.srow .t b { font-weight: 500; display: block; }
+.srow .t small { color: var(--faint); font-size: 12px; display: block; }
+.importbox { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.importbox .r2 { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; align-items: center; font-size: 12.5px; }
+.importbox .r2 .tgt { overflow: hidden; text-overflow: ellipsis; }
+
+.status { background: var(--panel); border-top: 1px solid var(--line); display: flex; align-items: center; gap: 16px; padding: 0 14px; font-size: 12px; color: var(--faint); white-space: nowrap; overflow: hidden; }
+.status b { color: var(--muted); font-weight: 500; }
+.status button { border: 0; background: transparent; color: var(--faint); cursor: pointer; padding: 0; font-size: 12px; }
+.status button:hover { color: var(--text); text-decoration: underline; }
+
+.toast { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 8px 8px 8px 14px; border-radius: 8px; display: flex; gap: 10px; align-items: center; box-shadow: var(--float); z-index: 9; font-size: 12.5px; }
+.toast[hidden] { display: none; }
+.toast button { background: transparent; border: 0; color: inherit; font-weight: 600; cursor: pointer; padding: 4px 8px; border-radius: 5px; text-decoration: underline; }
+
+.notes { max-width: 1040px; margin: 16px auto 0; color: var(--faint); font-size: 12.5px; display: flex; flex-direction: column; gap: 4px; }
+
+@media (max-width: 820px) {
+  .win { height: 720px; }
+  .search { width: 100%; order: 9; }
+  [data-tip]::after { display: none; }
+  .toolbar .sep, .btn .t { display: none; }
+  col.c-act, th.c-act, td.c-act { display: none; }
+  .caps span:nth-child(-n+2) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .switch::after, details.more summary::before { transition: none; } tr.r.fired kbd { animation: none; } }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-win" viewBox="0 0 16 16"><path fill="currentColor" d="M1 2.5 7 1.7v5.8H1zM8 1.6l7-.9v6.8H8zM1 8.5h6v5.8l-6-.8zM8 8.5h7v6.8l-7-.9z"/></symbol>
+    <symbol id="i-launch" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M1.5 5.5h13"/></g></symbol>
+    <symbol id="i-file" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" d="M4 1.5h5l3.5 3.5v9.5H4zM9 1.5V5h3.5"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" d="M1.5 3.5h4.5l1.5 1.5h7v8.5h-13z"/></symbol>
+    <symbol id="i-url" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="6.5"/><path d="M1.5 8h13M8 1.5c2 2 2 11 0 13M8 1.5c-2 2-2 11 0 13"/></g></symbol>
+    <symbol id="i-text" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M3 4h10M8 4v9M5.5 13h5"/></g></symbol>
+    <symbol id="i-window" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><rect x="8" y="5" width="4.5" height="6" rx=".5" fill="currentColor" fill-opacity=".25"/></g></symbol>
+    <symbol id="i-run" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="m4.5 6.5 2 1.5-2 1.5M8 10h3.5"/></g></symbol>
+    <symbol id="i-media" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M2 6h2.5L8 3v10L4.5 10H2z"/><path d="M10.5 5.5a3.5 3.5 0 0 1 0 5M12.5 3.5a6.5 6.5 0 0 1 0 9" stroke-linecap="round"/></g></symbol>
+    <symbol id="i-desktop" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><rect x="1.5" y="2.5" width="13" height="9" rx="1.5"/><path d="M5.5 14h5M8 11.5V14"/></g></symbol>
+    <symbol id="i-lock" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.3"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></g></symbol>
+    <symbol id="i-warn" viewBox="0 0 16 16"><path fill="currentColor" d="M8 1.5 15 14H1zm-.7 4.5v4h1.4V6zm0 5.2v1.4h1.4v-1.4z"/></symbol>
+    <symbol id="i-ok" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="m3 8.5 3 3 7-7"/></symbol>
+    <symbol id="i-search" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3.5 3.5" stroke-linecap="round"/></g></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M8 3v10M3 8h10"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" d="M10.5 2.5l3 3-8 8h-3v-3z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" d="M2.5 4.5h11M6 4.5V2.5h4v2M4 4.5l.8 9h6.4l.8-9"/></symbol>
+    <symbol id="i-x" viewBox="0 0 16 16"><path stroke="currentColor" stroke-width="1.4" stroke-linecap="round" d="m4 4 8 8M12 4l-8 8"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></g></symbol>
+    <symbol id="i-list" viewBox="0 0 16 16"><path stroke="currentColor" stroke-width="1.4" stroke-linecap="round" d="M2.5 4h11M2.5 8h11M2.5 12h11"/></symbol>
+    <symbol id="i-kb" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="3.5" width="13" height="9" rx="1.5"/><path d="M4 6.5h1M7.5 6.5h1M11 6.5h1M4.5 9.5h7" stroke-linecap="round"/></g></symbol>
+    <symbol id="i-play" viewBox="0 0 16 16"><path fill="currentColor" d="M5 3.5v9l7-4.5z"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="m6 4 4 4-4 4"/></symbol>
+  </defs>
+</svg>
+
+<header class="intro">
+  <img id="logo" alt="rKey icon" src="">
+  <div class="grow">
+    <h1>rKey settings window</h1>
+    <p>WinHotKey's layout, made modern. Select a row and use the toolbar, double-click to edit, hover the warning sign for clashes, or switch to the keyboard view to see what's free. Ctrl E and Win Ctrl F11 are your WinHotKey hotkeys; the others are examples.</p>
+  </div>
+  <div class="seg" role="group" aria-label="App mode">
+    <button type="button" data-mode="system" aria-pressed="true">System</button>
+    <button type="button" data-mode="light" aria-pressed="false">Light</button>
+    <button type="button" data-mode="dark" aria-pressed="false">Dark</button>
+  </div>
+</header>
+
+<div class="win" id="win">
+  <div class="titlebar">
+    <div class="brand"><img id="logo2" alt="" src=""><span>rKey</span></div>
+    <button class="pill" id="pause" type="button" title="Pause all hotkeys"><svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="3.5" fill="currentColor"/></svg><span id="pauseLbl">Running</span></button>
+    <div class="caps" aria-hidden="true">
+      <span><svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor"/></svg></span>
+      <span><svg width="10" height="10" viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" fill="none" stroke="currentColor"/></svg></span>
+      <span><svg width="10" height="10" viewBox="0 0 10 10"><path d="m0 0 10 10M10 0 0 10" stroke="currentColor"/></svg></span>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <button class="btn primary" type="button" id="newBtn"><svg width="14" height="14"><use href="#i-plus"/></svg><span>New hotkey</span></button>
+    <button class="btn ghost icon" type="button" id="editBtn" aria-label="Edit hotkey" data-tip="Edit (Enter)"><svg width="15" height="15"><use href="#i-edit"/></svg></button>
+    <button class="btn ghost icon" type="button" id="removeBtn" aria-label="Remove hotkey" data-tip="Remove (Delete)"><svg width="15" height="15"><use href="#i-trash"/></svg></button>
+    <span class="grow"></span>
+    <div class="search"><svg width="14" height="14"><use href="#i-search"/></svg><input id="q" type="search" placeholder="Search" aria-label="Search hotkeys (Ctrl+F)" autocomplete="off"></div>
+    <div class="seg" role="group" aria-label="View">
+      <button type="button" data-view="list" aria-pressed="true" aria-label="List view" data-tip="List"><svg width="15" height="15"><use href="#i-list"/></svg></button>
+      <button type="button" data-view="kb" aria-pressed="false" aria-label="Keyboard view" data-tip="Keyboard"><svg width="15" height="15"><use href="#i-kb"/></svg></button>
+    </div>
+    <button class="btn ghost icon" type="button" id="settingsBtn" aria-label="Settings" data-tip="Settings"><svg width="16" height="16"><use href="#i-gear"/></svg></button>
+  </div>
+
+  <div class="content" id="content"></div>
+
+  <div class="status">
+    <span><b>rkey.exe</b> 1.0 MB, 0 % CPU</span>
+    <span id="stCount"></span>
+    <button type="button" id="stStart"></button>
+  </div>
+  <div id="layer"></div>
+  <div class="toast" id="toast" hidden></div>
+</div>
+
+<div class="notes">
+  <span>Keyboard: Ctrl+N new, Enter edit, Delete remove, Space on/off, Ctrl+F search, Esc close a dialog.</span>
+  <span>Browsers can't capture the Windows key, so tick Windows in the dialog; the real app records it. 1.0 MB is the prototype daemon's measured private bytes.</span>
+</div>
+
+<script>
+(function () {
+  const ICON = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><defs><linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3D6BFF"/><stop offset="1" stop-color="#2142C9"/></linearGradient><linearGradient id="c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#E6EBF8"/></linearGradient></defs><rect x="8" y="8" width="240" height="240" rx="56" fill="url(#t)"/><rect x="44" y="52" width="168" height="164" rx="34" fill="#B9C4E6"/><rect x="54" y="42" width="148" height="146" rx="28" fill="url(#c)"/><path fill="#2142C9" fill-rule="evenodd" d="M92 72 H140 A27 27 0 0 1 140 126 H114 V160 H92 Z M114 91 H137 A8 8 0 0 1 137 107 H114 Z"/><path fill="#2142C9" d="M116 120 H140 L168 160 H143 Z"/><path fill="#FFB020" d="M176 54 L180.5 67.5 L194 72 L180.5 76.5 L176 90 L171.5 76.5 L158 72 L171.5 67.5 Z"/></svg>');
+  document.getElementById('logo').src = ICON;
+  document.getElementById('logo2').src = ICON;
+
+  const ACTIONS = {
+    launch: { label: 'Launch an application', short: 'Launch application', icon: 'launch' },
+    file:   { label: 'Open a document', short: 'Open document', icon: 'file' },
+    folder: { label: 'Open a folder', short: 'Open folder', icon: 'folder' },
+    text:   { label: 'Type some text', short: 'Type text', icon: 'text' },
+    window: { label: 'Control the current window', short: 'Control window', icon: 'window' },
+    url:    { label: 'Open a web page', short: 'Open web page', icon: 'url' },
+    run:    { label: 'Run a command', short: 'Run command', icon: 'run' },
+    media:  { label: 'Change volume or media', short: 'Volume and media', icon: 'media' },
+    desktop:{ label: 'Show or hide the desktop', short: 'Show desktop', icon: 'desktop' },
+  };
+  const WINOPS = { maximize: 'Maximize', left: 'Left half', right: 'Right half', top: 'Top half', bottom: 'Bottom half', tl: 'Top-left quarter', tr: 'Top-right quarter', bl: 'Bottom-left quarter', br: 'Bottom-right quarter', center: 'Center on the screen', next_monitor: 'Move to the next monitor', toggle_maximize: 'Toggle maximize and original size', restore: 'Restore to its original size', minimize: 'Minimize to the taskbar', on_top: 'Keep on top (toggle)', close: 'Close the window', custom: 'Custom position' };
+  const POS = { maximize: [0, 0, 1, 1], left: [0, 0, .5, 1], right: [.5, 0, .5, 1], top: [0, 0, 1, .5], bottom: [0, .5, 1, .5], tl: [0, 0, .5, .5], tr: [.5, 0, .5, .5], bl: [0, .5, .5, .5], br: [.5, .5, .5, .5], center: [.2, .15, .6, .7], restore: [.12, .14, .55, .6], toggle_maximize: [0, 0, 1, 1] };
+  // A tiny screen with the window's spot filled in. custom uses the captured rectangle.
+  function posSvg(op, custom, big) {
+    const W = big ? 44 : 34, H = big ? 28 : 22, p = 2, iw = W - p * 2, ih = H - p * 2;
+    const screen = `<rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="3" class="ps-screen"/>`;
+    let inner = '';
+    const r = op === 'custom' && custom ? [custom.x / 1920, custom.y / 1080, custom.w / 1920, custom.h / 1080] : POS[op];
+    if (r) inner = `<rect x="${p + r[0] * iw + .5}" y="${p + r[1] * ih + .5}" width="${Math.max(2, r[2] * iw - 1)}" height="${Math.max(2, r[3] * ih - 1)}" rx="1.5" class="ps-win${op === 'toggle_maximize' ? ' dashed' : ''}"/>`;
+    else if (op === 'minimize') inner = `<rect x="${W / 2 - 6}" y="${H - 6}" width="12" height="2.5" rx="1" class="ps-win"/>`;
+    else if (op === 'on_top') inner = `<rect x="${p + 4}" y="${p + 5}" width="${iw * .45}" height="${ih * .55}" rx="1.5" class="ps-ghost"/><rect x="${p + iw * .35}" y="${p + 2}" width="${iw * .5}" height="${ih * .6}" rx="1.5" class="ps-win"/>`;
+    else if (op === 'close') inner = `<path d="M${W / 2 - 4} ${H / 2 - 4} l8 8 M${W / 2 + 4} ${H / 2 - 4} l-8 8" class="ps-line"/>`;
+    else if (op === 'custom') inner = `<rect x="${p + 3}" y="${p + 3}" width="${iw - 6}" height="${ih - 6}" rx="1.5" class="ps-ghost dashed"/>`;
+    else if (op === 'next_monitor') {
+      const mw = (W - 6) / 2;
+      return `<svg class="ps" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><rect x="0.5" y="${H * .2}" width="${mw}" height="${H * .6}" rx="2" class="ps-screen"/><rect x="${mw + 5.5}" y="${H * .2}" width="${mw}" height="${H * .6}" rx="2" class="ps-screen"/><rect x="${mw + 7.5}" y="${H * .2 + 2}" width="${mw - 4}" height="${H * .6 - 4}" rx="1" class="ps-win"/><path d="M${mw * .3} ${H / 2} h${mw * .5} m-2.5 -2.5 l2.5 2.5 l-2.5 2.5" class="ps-line"/></svg>`;
+    }
+    return `<svg class="ps" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">${screen}${inner}</svg>`;
+  }
+  const PLACE = { '': 'Where it opens', left: 'Left half', right: 'Right half', center: 'Center', maximize: 'Maximize', custom: 'Custom' };
+  const MEDIAOPS = { mute: 'Mute (toggle)', vol_up: 'Volume up', vol_down: 'Volume down', play: 'Play or pause', next: 'Next track', prev: 'Previous track' };
+
+  const BUILTIN = [
+    ['Win+A', 'Quick settings'], ['Win+B', 'Focus the notification area'], ['Win+D', 'Hide or show the desktop'], ['Win+E', 'File Explorer'],
+    ['Win+F', 'Feedback Hub'], ['Win+I', 'Settings'], ['Win+L', 'Lock your PC or switch users'], ['Win+M', 'Minimize all windows'],
+    ['Win+R', 'Run'], ['Win+S', 'Search'], ['Win+U', 'Accessibility settings'], ['Win+V', 'Clipboard history'], ['Win+X', 'Quick link menu'],
+    ['Win+P', 'Project to a second screen'], ['Win+Tab', 'Task view'], ['Win+Pause', 'System information'],
+    ['Win+Shift+M', 'Restore windows minimized by Win+M'], ['Win+Shift+S', 'Snipping Tool'], ['Win+Ctrl+D', 'New virtual desktop'], ['Win+Ctrl+F', 'Find computers'],
+    ['Win+Alt+R', 'Record (Game Bar)'], ['Win+Alt+D', 'Date and time'], ['Win+Alt+B', 'HDR on or off'], ['Win+Alt+Up', 'Snap to the top'], ['Win+Alt+Down', 'Snap to the bottom'],
+    ['Win+Up', 'Maximize'], ['Win+Down', 'Minimize or restore'], ['Win+Left', 'Snap left'], ['Win+Right', 'Snap right'],
+    ['Win+Shift+Left', 'Move to the left monitor'], ['Win+Shift+Right', 'Move to the right monitor'],
+  ].map(([k, n]) => ({ keys: k, name: n }));
+
+  let hotkeys = [
+    { id: 1, keys: 'Ctrl+E', name: 'Everything', on: true, action: { type: 'launch', path: 'C:\\Program Files\\Everything\\Everything.exe', args: '', startIn: 'C:\\Program Files\\Everything', show: 'normal', ifRunning: 'switch' } },
+    { id: 2, keys: 'Win+Ctrl+F11', name: 'rKey settings', on: true, action: { type: 'launch', path: '%LOCALAPPDATA%\\Programs\\rKey\\rkey-settings.exe', args: '', startIn: '', show: 'normal', ifRunning: 'switch' } },
+    { id: 3, keys: 'Win+Alt+T', name: 'Windows Terminal', on: true, action: { type: 'launch', path: 'C:\\Users\\you\\AppData\\Local\\Microsoft\\WindowsApps\\wt.exe', args: '', startIn: '', show: 'normal', ifRunning: 'switch', place: 'right' } },
+    { id: 4, keys: 'Win+Alt+C', name: '', on: true, action: { type: 'window', op: 'center' } },
+    { id: 13, keys: 'Win+Alt+Left', name: '', on: true, action: { type: 'window', op: 'left' } },
+    { id: 14, keys: 'Win+Alt+1', name: 'Chat in the corner', on: true, action: { type: 'window', op: 'custom', custom: { x: 1440, y: 0, w: 480, h: 640 } } },
+    { id: 5, keys: 'Win+Alt+Right', name: '', on: true, action: { type: 'window', op: 'next_monitor' } },
+    { id: 6, keys: 'Win+Alt+P', name: '', on: true, action: { type: 'window', op: 'on_top' } },
+    { id: 7, keys: 'Win+Shift+D', name: "Today's date", on: true, action: { type: 'text', text: '{date}', method: 'keys' } },
+    { id: 8, keys: 'Win+F', name: 'Search in VS Code', on: true, action: { type: 'run', command: 'code --goto', hidden: false } },
+    { id: 9, keys: 'Win+Alt+M', name: '', on: true, action: { type: 'media', op: 'mute' } },
+    { id: 10, keys: 'Win+Alt+G', name: 'rKey on GitHub', on: true, action: { type: 'url', url: 'https://github.com/TriptoAfsin/rKey' } },
+    { id: 11, keys: 'Win+Alt+L', name: 'Codebase', on: true, action: { type: 'folder', path: 'L:\\codebase' } },
+    { id: 12, keys: 'Win+Alt+H', name: 'hosts file', on: false, action: { type: 'file', path: 'C:\\Windows\\System32\\drivers\\etc\\hosts' } },
+  ];
+  let nextId = 100;
+  const WINHOTKEY_FOUND = [
+    { keys: 'Ctrl+E', name: 'Everything', target: 'C:\\Program Files\\Everything\\Everything.exe' },
+    { keys: 'Win+Ctrl+F11', name: 'WinHotKey Configuration', target: 'C:\\Program Files (x86)\\WinHotKey\\WinHotKeyCfg.exe' },
+  ];
+
+  const state = { view: 'list', layer: 'Win+Alt', q: '', sel: 1, dialog: null, draft: null, isNew: false, confirmDel: false, paused: false, startup: true, elevated: true, showBuiltin: true, builtinOpen: false, imported: false };
+  let mode = 'system';
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const icon = (n, s = 16) => `<svg width="${s}" height="${s}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+
+  const MOD_ORDER = ['Win', 'Ctrl', 'Alt', 'Shift'];
+  const KEYLABEL = { Left: '←', Right: '→', Up: '↑', Down: '↓' };
+  function norm(keys) {
+    if (!keys) return '';
+    const parts = keys.split('+').filter(Boolean);
+    const mods = MOD_ORDER.filter((m) => parts.includes(m));
+    const key = parts.filter((p) => !MOD_ORDER.includes(p)).pop() || '';
+    return [...mods, key].filter(Boolean).join('+');
+  }
+  const keycaps = (keys) => norm(keys).split('+').filter(Boolean).map((k) => k === 'Win' ? `<kbd title="Windows key">${icon('win', 11)}</kbd>` : `<kbd>${esc(KEYLABEL[k] || k)}</kbd>`).join('');
+  const baseName = (p) => String(p || '').split(/[\\/]/).pop();
+  function defaultName(h) {
+    const a = h.action;
+    if (h.name) return h.name;
+    switch (a.type) {
+      case 'launch': return baseName(a.path).replace(/\.exe$/i, '') || 'New app';
+      case 'file': case 'folder': return baseName(a.path) || 'Untitled';
+      case 'url': return (a.url || '').replace(/^https?:\/\//, '').split('/')[0] || 'Web page';
+      case 'text': return 'Type “' + (a.text || '').slice(0, 24) + '”';
+      case 'window': return WINOPS[a.op] || 'Window';
+      case 'media': return MEDIAOPS[a.op] || 'Media';
+      case 'run': return a.command || 'Command';
+      case 'desktop': return 'Show or hide the desktop';
+    }
+    return 'Hotkey';
+  }
+  function targetText(a) {
+    switch (a.type) {
+      case 'launch': case 'file': case 'folder': return `<span class="mono">${esc(a.path)}</span>`;
+      case 'url': return `<span class="mono">${esc(a.url)}</span>`;
+      case 'text': return `<span class="mono">${esc(a.text)}</span>`;
+      case 'run': return `<span class="mono">${esc(a.command)}</span>`;
+      case 'window': return 'Current window';
+      case 'media': return 'System volume';
+      case 'desktop': return 'Toggle';
+    }
+    return '';
+  }
+
+  function verdict(keys, selfId) {
+    const k = norm(keys);
+    const parts = k.split('+');
+    const key = parts.filter((p) => !MOD_ORDER.includes(p)).pop();
+    if (!k || !key) return { level: 'none', text: 'Press the keys you want, or tick them below.' };
+    const mods = parts.filter((p) => MOD_ORDER.includes(p));
+    const dupe = hotkeys.find((h) => h.id !== selfId && norm(h.keys) === k);
+    if (dupe) return { level: 'warn', text: `Already used by ${defaultName(dupe)}. Only one of them can work.` };
+    const bi = BUILTIN.find((b) => norm(b.keys) === k);
+    if (bi) return { level: 'warn', text: `Windows uses this for ${bi.name}. rKey will take it over.` };
+    if (!mods.length) return { level: 'bad', text: 'No modifier: this key would fire while you type.' };
+    if (!mods.includes('Win')) return { level: 'warn', text: 'No Windows key: other apps may use this shortcut too.' };
+    return { level: 'ok', text: 'Free' };
+  }
+  const isClash = (h) => { const v = verdict(h.keys, h.id); return v.level === 'bad' || (v.level === 'warn' && !v.text.startsWith('No Windows')); };
+
+  const SHORT = { maximize: 'Maximize', left: 'Left half', right: 'Right half', top: 'Top half', bottom: 'Bottom half', tl: 'Top left', tr: 'Top right', bl: 'Bottom left', br: 'Bottom right', center: 'Center', next_monitor: 'Next monitor', toggle_maximize: 'Toggle maximize', restore: 'Restore', minimize: 'Minimize', on_top: 'Keep on top', close: 'Close', custom: 'Custom' };
+  function captureHtml(a) {
+    const c = a.custom;
+    return `<div class="capture">
+      ${c ? `<div class="capvals">${posSvg('custom', c, true)}<span class="mono">${c.x}, ${c.y} · ${c.w} × ${c.h} px on monitor 1</span></div>` : '<span class="verdict">No position captured yet.</span>'}
+      <button class="btn secondary" type="button" id="capBtn">${c ? 'Capture again' : 'Capture from a window'}</button>
+      <span class="verdict">Click Capture, then click the window you want. rKey records where it is and how big it is.</span></div>`;
+  }
+
+  /* ---------- list ---------- */
+  function posCell(a) {
+    const op = a.type === 'window' ? a.op : a.type === 'launch' && a.place ? a.place : null;
+    if (!op) return '<span class="nopos" aria-label="No window position">–</span>';
+    const label = a.type === 'window' ? WINOPS[op] : 'Opens: ' + (PLACE[op] || op);
+    const extra = op === 'custom' && a.custom ? ` at ${a.custom.x}, ${a.custom.y}, ${a.custom.w} × ${a.custom.h}` : '';
+    return `<span class="poscell" data-tip="${esc(label + extra)}" tabindex="0" aria-label="${esc(label + extra)}">${posSvg(op, a.custom)}</span>`;
+  }
+  function renderList() {
+    const q = state.q.trim().toLowerCase();
+    const match = (s) => !q || s.toLowerCase().includes(q);
+    const list = hotkeys.filter((h) => match(defaultName(h) + ' ' + norm(h.keys) + ' ' + JSON.stringify(h.action)));
+    const bl = BUILTIN.filter((b) => match(b.name + ' ' + b.keys));
+    const rows = list.map((h) => {
+      const a = ACTIONS[h.action.type];
+      return `<tr class="r ${h.on ? '' : 'off'}" data-id="${h.id}" aria-selected="${state.sel === h.id}" tabindex="0">
+        <td><div class="hk"><span class="ico" title="${a.label}">${icon(a.icon, 14)}</span><div class="keys">${keycaps(h.keys)}</div></div></td>
+        <td><div class="namecell"><div class="name">${esc(defaultName(h))}</div>${h.on && isClash(h) ? `<button type="button" class="warnbtn" aria-label="Warning: ${esc(verdict(h.keys, h.id).text)}">${icon('warn', 14)}<span class="tipbox" role="tooltip"><b>Shortcut clash</b>${esc(verdict(h.keys, h.id).text)}</span></button>` : ''}</div></td>
+        <td class="c-act"><span class="act">${a.short}</span></td>
+        <td class="c-pos">${posCell(h.action)}</td>
+        <td><div class="tgt">${targetText(h.action)}</div></td>
+        <td><button class="switch" role="switch" aria-checked="${h.on}" aria-label="${h.on ? 'Turn off' : 'Turn on'} ${esc(defaultName(h))}" data-toggle="${h.id}"></button></td>
+      </tr>`;
+    }).join('');
+    const builtin = state.showBuiltin && bl.length ? `
+      <tr class="group"><td colspan="6"><button type="button" id="biToggle" aria-expanded="${state.builtinOpen || !!q}"><span style="display:inline-flex;transform:rotate(${state.builtinOpen || q ? 90 : 0}deg)">${icon('chev', 12)}</span>Built into Windows (${bl.length})</button></td></tr>
+      ${state.builtinOpen || q ? bl.map((b) => `<tr class="b"><td><div class="hk"><span class="ico">${icon('win', 12)}</span><div class="keys">${keycaps(b.keys)}</div></div></td><td><div class="name" style="font-weight:400">${esc(b.name)}</div></td><td class="c-act"><span class="act">Windows</span></td><td class="c-pos"></td><td></td><td><span class="lock" title="Windows handles this one">${icon('lock', 14)}</span></td></tr>`).join('') : ''}` : '';
+    $('content').innerHTML = `<div class="list"><table aria-label="Hotkeys">
+      <colgroup><col style="width:200px"><col style="width:26%"><col class="c-act" style="width:140px"><col class="c-pos" style="width:72px"><col><col style="width:64px"></colgroup>
+      <thead><tr><th>Hotkey</th><th>Name</th><th class="c-act">Action</th><th class="c-pos">Window</th><th>Target</th><th>On</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="6"><div class="empty">${q ? `Nothing matches “${esc(state.q)}”.` : 'No hotkeys yet. Choose New hotkey to add one.'}</div></td></tr>`}${builtin}</tbody></table></div>`;
+  }
+
+  /* ---------- keyboard view ---------- */
+  const KROWS = [
+    ['Esc', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'],
+    ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '='],
+    ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P', '[', ']'],
+    ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L', ';', "'"],
+    ['Z', 'X', 'C', 'V', 'B', 'N', 'M', ',', '.', '/', 'Up'],
+  ];
+  const LAYERS = ['Win', 'Win+Alt', 'Win+Shift', 'Win+Ctrl', 'Ctrl', 'Ctrl+Alt', 'Ctrl+Shift'];
+  function lookup(combo) {
+    const k = norm(combo);
+    const h = hotkeys.find((x) => norm(x.keys) === k);
+    if (h) return { state: 'bound', h, label: defaultName(h) };
+    const b = BUILTIN.find((x) => norm(x.keys) === k);
+    if (b) return { state: 'res', label: b.name };
+    return { state: 'free', label: '' };
+  }
+  const layerCount = (l) => hotkeys.filter((h) => { const p = norm(h.keys).split('+'); p.pop(); return p.join('+') === norm(l + '+X').replace(/\+X$/, ''); }).length;
+  function renderKb() {
+    const held = state.layer.split('+');
+    const key = (k) => {
+      const L = lookup(state.layer + '+' + k);
+      return `<button type="button" class="k ${L.state === 'free' ? '' : L.state}" data-k="${esc(k)}" title="${esc(state.layer.replace(/\+/g, ' + ') + ' + ' + k)}${L.label ? ': ' + esc(L.label) : ': free'}"><span class="lg">${esc(KEYLABEL[k] || k)}</span><span class="fn">${esc(L.label)}</span></button>`;
+    };
+    const mod = (m, cls) => `<span class="k mod ${held.includes(m) ? 'held' : ''} ${cls}" aria-hidden="true"><span class="lg">${m}</span><span class="fn"></span></span>`;
+    $('content').innerHTML = `<div class="kbview">
+      <div class="layers" role="group" aria-label="Modifier keys"><span class="lbl">Holding</span>${LAYERS.map((l) => `<button type="button" class="layer" aria-pressed="${state.layer === l}" data-layer="${l}">${l.replace(/\+/g, ' + ')}<span class="c">${layerCount(l)}</span></button>`).join('')}</div>
+      <div class="kb">
+        <div class="krow">${KROWS[0].map(key).join('')}</div>
+        <div class="krow">${KROWS[1].map(key).join('')}</div>
+        <div class="krow">${mod('Tab', 'w15')}${KROWS[2].map(key).join('')}</div>
+        <div class="krow">${mod('Caps', 'w2')}${KROWS[3].map(key).join('')}</div>
+        <div class="krow">${mod('Shift', 'w25')}${KROWS[4].map(key).join('')}</div>
+        <div class="krow">${mod('Ctrl', 'w15')}${mod('Win', 'w15')}${mod('Alt', 'w15')}<span class="k mod w6" aria-hidden="true"><span class="lg">Space</span><span class="fn"></span></span>${key('Left')}${key('Down')}${key('Right')}</div>
+      </div>
+      <div class="legend"><span><i class="i-b"></i>Yours: click to edit</span><span><i class="i-r"></i>Windows uses it: click to take it over</span><span><i class="i-f"></i>Free: click to bind</span></div>
+    </div>`;
+  }
+
+  function renderContent() { state.view === 'kb' ? renderKb() : renderList(); }
+  function renderChrome() {
+    const on = hotkeys.filter((h) => h.on).length;
+    $('stCount').textContent = `${state.paused ? 0 : on} of ${hotkeys.length} hotkeys on`;
+    $('stStart').textContent = state.startup ? (state.elevated ? 'Starts at sign-in, works in admin windows' : 'Starts at sign-in') : 'Doesn’t start at sign-in';
+    const hasSel = state.view === 'list' && hotkeys.some((h) => h.id === state.sel);
+    $('editBtn').disabled = !hasSel; $('removeBtn').disabled = !hasSel;
+    document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.view === state.view));
+  }
+
+  /* ---------- dialogs ---------- */
+  function fieldsHtml(a) {
+    const pathField = (label, ph, kind) => {
+      const found = !!a.path;
+      return `<div class="field"><label for="fPath">${label}</label><div class="withbtn"><input class="inp mono" id="fPath" value="${esc(a.path || '')}" placeholder="${ph}"><button class="btn secondary" type="button">Browse…</button></div>
+        ${found ? `<div class="verdict ok">${icon('ok', 12)}${kind === 'folder' ? 'Folder found' : 'Found'}</div>` : ''}</div>`;
+    };
+    switch (a.type) {
+      case 'launch': return pathField('Application', 'C:\\Program Files\\…\\app.exe');
+      case 'file': return pathField('Document', 'C:\\Users\\you\\Documents\\notes.txt');
+      case 'folder': return pathField('Folder', 'C:\\Users\\you\\Downloads', 'folder');
+      case 'url': return `<div class="field"><label for="fUrl">Web address</label><input class="inp mono" id="fUrl" value="${esc(a.url || '')}" placeholder="https://"><div class="verdict">Opens in your default browser.</div></div>`;
+      case 'text': return `<div class="field"><label for="fText">Text to type</label><textarea class="inp" id="fText" placeholder="Your text">${esc(a.text || '')}</textarea>
+        <div class="chips">${['{date}', '{time}', '{clipboard}'].map((c) => `<button type="button" class="chip" data-chip="${c}">${c}</button>`).join('')}</div>
+        <div class="radios"><label><input type="radio" name="method" value="keys" ${a.method !== 'paste' ? 'checked' : ''}> Type it key by key</label><label><input type="radio" name="method" value="paste" ${a.method === 'paste' ? 'checked' : ''}> Paste it</label></div></div>`;
+      case 'window': return `<div class="field"><span class="lbl" id="wposLbl">Make the current window</span><div class="ptiles" role="radiogroup" aria-labelledby="wposLbl">${Object.keys(WINOPS).map((k) => `<button type="button" class="ptile" role="radio" aria-checked="${a.op === k}" data-op="${k}" title="${esc(WINOPS[k])}">${posSvg(k, a.custom, true)}<span>${SHORT[k]}</span></button>`).join('')}</div>${a.op === 'custom' ? captureHtml(a) : ''}</div>`;
+      case 'media': return `<div class="field"><label for="fOp">Do this</label><select class="inp" id="fOp">${Object.entries(MEDIAOPS).map(([k, v]) => `<option value="${k}" ${a.op === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>`;
+      case 'run': return `<div class="field"><label for="fCmd">Command</label><input class="inp mono" id="fCmd" value="${esc(a.command || '')}" placeholder="powershell -File C:\\scripts\\backup.ps1"><label class="mods"><input type="checkbox" id="fHidden" ${a.hidden ? 'checked' : ''}> Run without a window</label></div>`;
+      case 'desktop': return `<div class="verdict">Hides every window, and brings them back on the next press.</div>`;
+    }
+    return '';
+  }
+  function advancedHtml(d) {
+    const a = d.action;
+    const launch = a.type === 'launch' ? `
+      <div class="field"><label for="fArgs">Parameters</label><input class="inp mono" id="fArgs" value="${esc(a.args || '')}" placeholder="--new-window"></div>
+      <div class="field"><label for="fStart">Start in this folder</label><input class="inp mono" id="fStart" value="${esc(a.startIn || '')}" placeholder="The app's own folder"></div>
+      <div class="two">
+        <div class="field"><label for="fShow">Display the window</label><select class="inp" id="fShow">${[['normal', 'Normal'], ['min', 'Minimized'], ['max', 'Maximized']].map(([k, v]) => `<option value="${k}" ${a.show === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+        <div class="field"><label for="fIfRun">If it's already open</label><select class="inp" id="fIfRun"><option value="switch" ${a.ifRunning !== 'new' ? 'selected' : ''}>Switch to it</option><option value="new" ${a.ifRunning === 'new' ? 'selected' : ''}>Open another</option></select></div>
+      </div>
+      <div class="field"><span class="lbl" id="placeLbl">Place the window</span><div class="ptiles six" role="radiogroup" aria-labelledby="placeLbl">${Object.entries(PLACE).map(([k, v]) => `<button type="button" class="ptile" role="radio" aria-checked="${(a.place || '') === k}" data-place="${k}">${posSvg(k || 'custom', k === 'custom' ? a.custom : null, true)}<span>${v}</span></button>`).join('')}</div>${a.place === 'custom' ? captureHtml(a) : ''}</div>
+      <label class="mods"><input type="checkbox" id="fAdmin" ${a.admin ? 'checked' : ''}> Run as administrator</label>` : '';
+    return `<details class="more" ${d.onlyIn || a.args || a.admin ? 'open' : ''}><summary>Advanced</summary><div class="inner">${launch}
+      <div class="field"><label for="fOnly">Only in this app</label><input class="inp mono" id="fOnly" value="${esc(d.onlyIn || '')}" placeholder="Every app (or e.g. chrome.exe)"></div></div></details>`;
+  }
+  function editorHtml() {
+    const d = state.draft;
+    const v = verdict(d.keys, d.id);
+    const parts = norm(d.keys).split('+');
+    const key = parts.filter((p) => !MOD_ORDER.includes(p)).pop() || '';
+    const KEYS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'].concat(Array.from({ length: 24 }, (_, i) => 'F' + (i + 1)), ['Space', 'Tab', 'Enter', 'Insert', 'Delete', 'Home', 'End', 'PageUp', 'PageDown', 'Left', 'Right', 'Up', 'Down', 'Pause', 'PrintScreen', '.', ',', '/', ';', '-', '=']);
+    return `<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dTitle">
+      <div class="dhead"><h2 id="dTitle">${state.isNew ? 'New hotkey' : 'Edit hotkey'}</h2><button class="btn ghost" type="button" data-close aria-label="Close">${icon('x', 14)}</button></div>
+      <div class="dbody">
+        <div class="field"><label for="fName">Description <span style="font-weight:400;color:var(--faint)">(optional)</span></label><input class="inp" id="fName" value="${esc(d.name)}" placeholder="${esc(defaultName({ ...d, name: '' }))}"></div>
+        <hr class="rule">
+        <div class="field">
+          <span class="lbl">When I press these keys</span>
+          <div class="recorder" id="rec" tabindex="0" aria-label="Shortcut recorder. Press the keys.">${key ? `<div class="keys">${keycaps(d.keys)}</div>` : '<span class="hint">Click here and press the keys</span>'}</div>
+          <div class="mods">
+            ${['Alt', 'Ctrl', 'Shift', 'Win'].map((m) => `<label><input type="checkbox" data-mod="${m}" ${parts.includes(m) ? 'checked' : ''}> ${m === 'Win' ? 'Windows' : m}</label>`).join('')}
+            <label>along with <select id="keySel" aria-label="Key"><option value="">key…</option>${KEYS.map((k) => `<option ${k === key ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+          </div>
+          <div class="verdict ${v.level === 'none' ? '' : v.level}">${v.level === 'ok' ? icon('ok', 12) : v.level === 'none' ? '' : icon('warn', 12)}<span>${esc(v.text)}</span></div>
+        </div>
+        <div class="field"><label for="fType">I want rKey to</label><select class="inp" id="fType">${Object.entries(ACTIONS).map(([k, a]) => `<option value="${k}" ${d.action.type === k ? 'selected' : ''}>${a.label}</option>`).join('')}</select></div>
+        ${fieldsHtml(d.action)}
+        <hr class="rule">
+        ${advancedHtml(d)}
+        ${state.confirmDel ? `<div class="confirm"><span>Remove ${esc(defaultName(d))}? You can undo this.</span><button class="btn ghost" type="button" id="delNo">Keep it</button><button class="btn danger" type="button" id="delYes" style="font-weight:600">Remove</button></div>` : ''}
+      </div>
+      <div class="dfoot">
+        ${state.isNew ? '' : `<button class="btn danger" type="button" id="eDel">Remove</button>`}
+        <span class="grow"></span>
+        <button class="btn ghost" type="button" id="eTry">${icon('play', 12)}Try it</button>
+        <button class="btn secondary" type="button" data-close>Cancel</button>
+        <button class="btn primary" type="button" id="eSave">Save</button>
+      </div></div>`;
+  }
+  function settingsHtml() {
+    const found = state.imported ? [] : WINHOTKEY_FOUND;
+    return `<div class="dialog wide" role="dialog" aria-modal="true" aria-labelledby="sTitle">
+      <div class="dhead"><h2 id="sTitle">Settings</h2><button class="btn ghost" type="button" data-close aria-label="Close">${icon('x', 14)}</button></div>
+      <div class="dbody">
+        <div class="sgroup"><h3>Startup</h3>
+          <div class="srow"><div class="t"><b>Start rKey when I sign in</b><small>rkey.exe waits in the background with about 1 MB and no CPU.</small></div><button class="switch" role="switch" id="sStartup" aria-checked="${state.startup}" aria-label="Start rKey when I sign in"></button></div>
+          <div class="srow"><div class="t"><b>Work in admin windows too</b><small>Windows blocks normal apps from typing into admin windows. This starts rKey with admin rights through Task Scheduler, so Windows asks once now and never at sign-in.</small></div><button class="switch" role="switch" id="sElev" aria-checked="${state.elevated}" aria-label="Work in admin windows too" ${state.startup ? '' : 'disabled'}></button></div>
+        </div>
+        <div class="sgroup"><h3>Appearance</h3>
+          <div class="srow"><div class="t"><b>Mode</b><small>System follows Windows and switches when it does.</small></div>
+            <div class="seg" role="group" aria-label="Mode">${['system', 'light', 'dark'].map((m) => `<button type="button" data-mode="${m}" aria-pressed="${mode === m}">${m[0].toUpperCase() + m.slice(1)}</button>`).join('')}</div></div>
+          <div class="srow"><div class="t"><b>Show Windows' own shortcuts in the list</b></div><button class="switch" role="switch" id="sBuiltin" aria-checked="${state.showBuiltin}" aria-label="Show Windows' own shortcuts"></button></div>
+        </div>
+        <div class="sgroup"><h3>WinHotKey</h3>
+          ${found.length ? `<div class="importbox"><div><b>WinHotKey is installed.</b> rKey found ${found.length} of your hotkeys.</div>
+            ${found.map((f) => `<div class="r2"><div class="keys">${keycaps(f.keys)}</div><div class="tgt"><span class="mono">${esc(f.target)}</span></div></div>`).join('')}
+            <div><button class="btn primary" type="button" id="doImport">Import ${found.length} hotkeys</button></div></div>`
+          : `<div class="srow"><div class="t"><b>Imported</b><small>Turn off WinHotKey's "Run on Windows startup" so the two don't fight over the same keys.</small></div></div>`}
+        </div>
+        <div class="sgroup"><h3>Config file</h3>
+          <div class="srow"><div class="t"><small><span class="mono">%APPDATA%\\rKey\\config.toml</span></small></div><div style="display:flex;gap:6px"><button class="btn secondary" type="button">Export…</button><button class="btn secondary" type="button">Import…</button></div></div>
+        </div>
+      </div>
+      <div class="dfoot"><span class="grow"></span><button class="btn primary" type="button" data-close>Done</button></div></div>`;
+  }
+  function renderDialog() {
+    const L = $('layer');
+    if (!state.dialog) { L.innerHTML = ''; return; }
+    L.innerHTML = `<div class="scrim" id="scrim">${state.dialog === 'edit' ? editorHtml() : settingsHtml()}</div>`;
+  }
+  function render() { renderContent(); renderChrome(); renderDialog(); }
+
+  function openEditor(id) {
+    const h = hotkeys.find((x) => x.id === id); if (!h) return;
+    state.sel = id; state.isNew = false; state.confirmDel = false;
+    state.draft = JSON.parse(JSON.stringify(h)); state.dialog = 'edit';
+    render(); setTimeout(() => $('fName')?.focus(), 0);
+  }
+  function newHotkey(keys = '') {
+    state.isNew = true; state.confirmDel = false;
+    state.draft = { id: nextId++, keys, name: '', on: true, action: { type: 'launch', path: '', args: '', startIn: '', show: 'normal', ifRunning: 'switch' } };
+    state.dialog = 'edit'; render();
+    setTimeout(() => (keys ? $('fPath') : $('rec'))?.focus(), 0);
+  }
+  function closeDialog() { state.dialog = null; state.draft = null; state.confirmDel = false; render(); }
+
+  function readDraft() {
+    const d = state.draft; if (!d) return;
+    const a = d.action;
+    const val = (id) => { const el = $(id); return el ? el.value : undefined; };
+    if (val('fName') !== undefined) d.name = val('fName');
+    ['fPath:path', 'fUrl:url', 'fText:text', 'fOp:op', 'fCmd:command', 'fArgs:args', 'fStart:startIn', 'fShow:show', 'fIfRun:ifRunning'].forEach((p) => { const [id, k] = p.split(':'); if (val(id) !== undefined) a[k] = val(id); });
+    if ($('fHidden')) a.hidden = $('fHidden').checked;
+    if ($('fAdmin')) a.admin = $('fAdmin').checked;
+    if (val('fOnly') !== undefined) d.onlyIn = val('fOnly');
+    const m = document.querySelector('input[name="method"]:checked'); if (m) a.method = m.value;
+  }
+  function save() {
+    readDraft();
+    const d = state.draft;
+    const v = verdict(d.keys, d.id);
+    if (v.level === 'none' || v.level === 'bad') { toast(v.level === 'none' ? 'Choose the keys first.' : v.text); $('rec')?.focus(); return; }
+    const i = hotkeys.findIndex((h) => h.id === d.id);
+    if (i >= 0) hotkeys[i] = d; else hotkeys.unshift(d);
+    state.sel = d.id; state.dialog = null; state.draft = null;
+    render(); toast(`Saved. ${norm(d.keys).replace(/\+/g, ' + ')} is ready.`); fire(d.id);
+  }
+  function remove(id) {
+    const i = hotkeys.findIndex((h) => h.id === id); if (i < 0) return;
+    const removed = hotkeys[i]; hotkeys.splice(i, 1);
+    state.sel = hotkeys[i]?.id ?? hotkeys[i - 1]?.id ?? null; state.dialog = null; state.draft = null; state.confirmDel = false;
+    render(); toast(`Removed ${defaultName(removed)}.`, () => { hotkeys.splice(i, 0, removed); state.sel = removed.id; render(); });
+  }
+  function toggle(id) { const h = hotkeys.find((x) => x.id === id); if (!h) return; h.on = !h.on; render(); toast(`${defaultName(h)} is ${h.on ? 'on' : 'off'}.`); }
+
+  let toastTimer, undoFn = null;
+  function toast(msg, undo) {
+    const t = $('toast'); undoFn = undo || null;
+    t.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button type="button" id="undo">Undo</button>' : ''}`;
+    t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 4200);
+  }
+  function fire(id) { const r = document.querySelector(`tr.r[data-id="${id}"]`); if (!r) return; r.classList.remove('fired'); void r.offsetWidth; r.classList.add('fired'); }
+
+  const CODEKEY = (e) => {
+    const c = e.code;
+    if (/^Key[A-Z]$/.test(c)) return c.slice(3);
+    if (/^Digit\d$/.test(c)) return c.slice(5);
+    if (/^F\d{1,2}$/.test(c)) return c;
+    return { ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', Space: 'Space', Tab: 'Tab', Enter: 'Enter', Insert: 'Insert', Delete: 'Delete', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', Pause: 'Pause', PrintScreen: 'PrintScreen', Period: '.', Comma: ',', Slash: '/', Semicolon: ';', Minus: '-', Equal: '=' }[c] || null;
+  };
+
+  document.addEventListener('keydown', (e) => {
+    const rec = $('rec');
+    if (rec && document.activeElement === rec && state.draft) {
+      if (e.key === 'Tab' && !e.ctrlKey && !e.altKey) return;
+      if (e.key === 'Escape') { rec.blur(); return; }
+      e.preventDefault();
+      const key = CODEKEY(e);
+      const was = norm(state.draft.keys).split('+');
+      const mods = [];
+      if (e.metaKey || was.includes('Win')) mods.push('Win');
+      if (e.ctrlKey) mods.push('Ctrl'); if (e.altKey) mods.push('Alt'); if (e.shiftKey) mods.push('Shift');
+      if (!key) { rec.innerHTML = mods.length ? `<div class="keys">${keycaps(mods.join('+'))}<kbd>…</kbd></div>` : '<span class="hint">Click here and press the keys</span>'; return; }
+      readDraft(); state.draft.keys = [...mods, key].join('+'); renderDialog(); $('rec').focus();
+      return;
+    }
+    if (state.dialog) {
+      if (e.key === 'Escape') closeDialog();
+      else if (e.ctrlKey && e.key.toLowerCase() === 's' && state.dialog === 'edit') { e.preventDefault(); save(); }
+      return;
+    }
+    const inField = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '');
+    if (e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); $('q').focus(); $('q').select(); }
+    else if (e.ctrlKey && e.key.toLowerCase() === 'n') { e.preventDefault(); newHotkey(); }
+    else if (inField) return;
+    else if (e.key === 'Enter' && state.sel) { e.preventDefault(); openEditor(state.sel); }
+    else if (e.key === 'Delete' && state.sel) { e.preventDefault(); remove(state.sel); }
+    else if (e.key === ' ' && state.sel && state.view === 'list') { e.preventDefault(); toggle(state.sel); }
+    else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && state.view === 'list') {
+      e.preventDefault();
+      const i = hotkeys.findIndex((h) => h.id === state.sel);
+      const n = hotkeys[Math.max(0, Math.min(hotkeys.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+      if (n) { state.sel = n.id; renderContent(); renderChrome(); document.querySelector(`tr.r[data-id="${n.id}"]`)?.focus(); }
+    }
+  });
+
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest('button, tr.r, .recorder, #scrim');
+    if (!t) return;
+    if (t.id === 'scrim') { if (e.target === t) closeDialog(); return; }
+    if (t.dataset.mode) { setMode(t.dataset.mode); return; }
+    if (t.dataset.view) { state.view = t.dataset.view; render(); return; }
+    if (t.dataset.layer) { state.layer = t.dataset.layer; renderKb(); return; }
+    if (t.dataset.k) {
+      const combo = state.layer + '+' + t.dataset.k; const L = lookup(combo);
+      if (L.state === 'bound') openEditor(L.h.id); else newHotkey(combo);
+      return;
+    }
+    if (t.dataset.toggle) { e.stopPropagation(); toggle(+t.dataset.toggle); return; }
+    if (t.matches('tr.r')) { state.sel = +t.dataset.id; renderContent(); renderChrome(); document.querySelector(`tr.r[data-id="${state.sel}"]`)?.focus(); return; }
+    if (t.dataset.close !== undefined) { closeDialog(); return; }
+    if (t.dataset.op) { readDraft(); state.draft.action.op = t.dataset.op; renderDialog(); document.querySelector(`[data-op="${t.dataset.op}"]`)?.focus(); return; }
+    if (t.dataset.place !== undefined) { readDraft(); state.draft.action.place = t.dataset.place; renderDialog(); document.querySelector(`[data-place="${t.dataset.place}"]`)?.focus(); return; }
+    if (t.id === 'capBtn') {
+      readDraft(); toast('Click the window you want to capture…');
+      setTimeout(() => { if (!state.draft) return; state.draft.action.custom = { x: 960, y: 0, w: 960, h: 1040 }; renderDialog(); toast('Captured Notepad: 960, 0, 960 × 1040.'); }, 1200);
+      return;
+    }
+    if (t.dataset.chip) { const ta = $('fText'); const s = ta.selectionStart ?? ta.value.length; ta.value = ta.value.slice(0, s) + t.dataset.chip + ta.value.slice(ta.selectionEnd ?? s); ta.focus(); return; }
+    switch (t.id) {
+      case 'newBtn': newHotkey(); break;
+      case 'editBtn': openEditor(state.sel); break;
+      case 'removeBtn': remove(state.sel); break;
+      case 'settingsBtn': case 'stStart': state.dialog = 'settings'; render(); break;
+      case 'biToggle': state.builtinOpen = !state.builtinOpen; renderList(); break;
+      case 'eSave': save(); break;
+      case 'eTry': readDraft(); toast(`Ran: ${defaultName(state.draft)}`); break;
+      case 'eDel': readDraft(); state.confirmDel = true; renderDialog(); $('delYes')?.focus(); break;
+      case 'delNo': state.confirmDel = false; renderDialog(); break;
+      case 'delYes': remove(state.draft.id); break;
+      case 'undo': if (undoFn) { undoFn(); undoFn = null; $('toast').hidden = true; } break;
+      case 'pause': state.paused = !state.paused; $('pause').classList.toggle('paused', state.paused); $('pauseLbl').textContent = state.paused ? 'Paused' : 'Running'; renderChrome(); toast(state.paused ? 'All hotkeys paused.' : 'Hotkeys are back on.'); break;
+      case 'sStartup': state.startup = !state.startup; render(); break;
+      case 'sElev': state.elevated = !state.elevated; render(); if (state.elevated) toast('Windows would ask for admin rights once here.'); break;
+      case 'sBuiltin': state.showBuiltin = !state.showBuiltin; render(); break;
+      case 'doImport': {
+        let n = 0;
+        WINHOTKEY_FOUND.forEach((f) => { if (!hotkeys.some((h) => norm(h.keys) === norm(f.keys))) { hotkeys.push({ id: nextId++, keys: f.keys, name: f.name, on: true, action: { type: 'launch', path: f.target, args: '', startIn: '', show: 'normal', ifRunning: 'switch' } }); n++; } });
+        state.imported = true; render(); toast(n ? `Imported ${n} hotkeys from WinHotKey.` : 'You already have both of these. Nothing new to import.');
+        break;
+      }
+      case 'rec': t.focus(); break;
+    }
+  });
+  document.addEventListener('dblclick', (e) => { const r = e.target.closest('tr.r'); if (r && !e.target.closest('.switch')) openEditor(+r.dataset.id); });
+  document.addEventListener('change', (e) => {
+    if (!state.draft) return;
+    const t = e.target;
+    if (t.dataset.mod || t.id === 'keySel') {
+      readDraft();
+      const mods = MOD_ORDER.filter((m) => document.querySelector(`input[data-mod="${m}"]`)?.checked);
+      state.draft.keys = [...mods, $('keySel').value].join('+'); renderDialog();
+    } else if (t.id === 'fType') {
+      readDraft();
+      const ty = t.value;
+      state.draft.action = { type: ty, path: '', args: '', startIn: '', show: 'normal', ifRunning: 'switch', op: ty === 'window' ? 'maximize' : ty === 'media' ? 'mute' : undefined, method: 'keys', text: '', url: '', command: '' };
+      renderDialog(); $('fType').focus();
+    } else if (t.id === 'fPath') { readDraft(); renderDialog(); }
+  });
+  document.addEventListener('input', (e) => { if (e.target.id === 'q') { state.q = e.target.value; state.view = 'list'; renderList(); renderChrome(); } });
+
+  function setMode(m) {
+    mode = m;
+    if (m === 'system') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', m);
+    document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === m));
+  }
+  const initial = document.documentElement.getAttribute('data-theme');
+  if (initial === 'light' || initial === 'dark') setMode(initial);
+
+  render();
+  setTimeout(() => fire(1), 900);
+})();
+</script>
