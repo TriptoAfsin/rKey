@@ -30,6 +30,9 @@ Usage:
   rkey import winhotkey --dry-run   How many would be imported, without changing anything
   rkey export                       Print config.toml
   rkey startup enable [--elevated]  Start rKey at sign-in (--elevated: work in admin windows too)
+  rkey startup enable --service [--elevated]
+                                    Use the rKey Windows service instead: it starts rKey
+                                    for whoever signs in and restarts it if it stops
   rkey startup disable
   rkey startup status [--json]
   rkey capture [--json]             Click a window; prints its position for a custom position
@@ -123,22 +126,37 @@ pub fn run(args: &[String]) -> i32 {
                 1
             }
         },
-        ["startup", "enable"] => startup_set(Some(false), json),
-        ["startup", "enable", "--elevated"] => startup_set(Some(true), json),
-        ["startup", "disable"] => startup_set(None, json),
+        ["startup", "enable"] => startup_set(startup::Startup::On, json),
+        ["startup", "enable", "--elevated"] => startup_set(startup::Startup::Elevated, json),
+        ["startup", "enable", "--service"] => startup_set(startup::Startup::Service, json),
+        ["startup", "enable", "--service", "--elevated"]
+        | ["startup", "enable", "--elevated", "--service"] => {
+            startup_set(startup::Startup::ServiceElevated, json)
+        }
+        ["startup", "disable"] => startup_set(startup::Startup::Off, json),
         ["startup", "status"] => {
             let s = startup::status();
             if json {
                 out(&json!({ "startup": s.as_str() }).to_string());
             } else {
-                out(match s {
-                    startup::Startup::Off => "rKey doesn't start at sign-in.",
-                    startup::Startup::On => "rKey starts at sign-in.",
-                    startup::Startup::Elevated => "rKey starts at sign-in with admin rights.",
-                });
+                out(s.describe());
             }
             0
         }
+        // Internal: the elevated half of `startup enable/disable`.
+        ["startup", "apply", mode] => match startup::parse(mode) {
+            Some(m) => match startup::apply(m) {
+                Ok(()) => 0,
+                Err(e) => {
+                    err(&e);
+                    1
+                }
+            },
+            None => 2,
+        },
+        // What Windows runs for the rKey service (service.rs).
+        ["service", "run"] => win::service::run(false),
+        ["service", "run", "--elevated"] => win::service::run(true),
         ["capture"] => capture(json),
         _ => {
             err("unknown command. Run rkey --help for the list.");
@@ -336,21 +354,13 @@ fn import_dry_run(json: bool) -> i32 {
     0
 }
 
-fn startup_set(enable: Option<bool>, json: bool) -> i32 {
-    let r = match enable {
-        Some(elevated) => startup::enable(elevated),
-        None => startup::disable(),
-    };
-    match r {
+fn startup_set(mode: startup::Startup, json: bool) -> i32 {
+    match startup::set(mode) {
         Ok(s) => {
             if json {
                 out(&json!({ "startup": s.as_str() }).to_string());
             } else {
-                out(match s {
-                    startup::Startup::Off => "rKey won't start at sign-in.",
-                    startup::Startup::On => "rKey will start at sign-in.",
-                    startup::Startup::Elevated => "rKey will start at sign-in with admin rights.",
-                });
+                out(s.describe());
             }
             0
         }

@@ -39,14 +39,16 @@ docs/perf/         Benchmark results, <tag>-<arch>.json per release (CI writes t
 - **Single instance:** named mutex `Local\rKey.Daemon`. Starting `rkey.exe` a second time just tells the running one to reload.
 - **Settings from the tray:** the daemon starts `rkey-settings.exe`. If one is already open, it brings that window to the front instead.
 
-## Start at sign-in ("service")
+## Starting with Windows
 
-A Windows service **cannot** do this job. Services run in session 0, which has no desktop, so `RegisterHotKey`, `SendInput` and window control do nothing there. rKey registers itself to start at sign-in instead:
+The hotkeys always run in the user's session, in `rkey.exe`: Windows only delivers hotkeys, typing and window control to programs on the user's desktop, and services run in session 0, which has none. So there are four ways to start, and only one is ever set up (`win/startup.rs`):
 
-1. **Default, no admin needed:** a value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
-2. **"Work in admin windows too" (optional, asks for admin once):** a Task Scheduler task `\rKey\rKey` with a logon trigger for this user, *Run with highest privileges*, no time limit, restart on failure (3 tries, 1 minute apart), and not stopped on battery. Windows blocks a normal program from typing into or moving an elevated window (UIPI). Running elevated from the task fixes that, with no UAC prompt at each sign-in.
+1. **When I sign in** (default, no admin needed): a value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+2. **When I sign in, with admin rights:** a Task Scheduler task `\rKey\rKey` with a logon trigger, *Run with highest privileges*, no time limit, restart on failure (3 tries, 1 minute apart), and not stopped on battery. Windows blocks a normal program from typing into or moving an elevated window (UIPI); running elevated fixes that with no UAC prompt at each sign-in.
+3. **As a Windows service:** the `rKey` service (`win/service.rs`, LocalSystem, automatic start, restarts itself on failure) is a supervisor. When someone signs in it starts `rkey.exe` in their session with `WTSQueryUserToken` + `CreateProcessAsUserW`, and every 30 seconds it starts it again if it has stopped.
+4. **As a Windows service, with admin rights:** the same, starting `rkey.exe` with the user's linked admin token.
 
-The CLI does both: `rkey startup enable [--elevated]`, `rkey startup disable`, `rkey startup status --json`. The settings window calls the same code (in `rkey-core`'s `startup` module behind a Windows-only `cfg`, or a function in `rkey` invoked as `rkey.exe startup ...`).
+Changing between them needs admin rights whenever a task or the service is involved; `startup::set` does all of it in one elevated `rkey.exe startup apply <mode>`, so Windows asks at most once. CLI: `rkey startup enable [--elevated] [--service]`, `rkey startup disable`, `rkey startup status --json`. Windows starts the service as `rkey.exe service run [--elevated]`.
 
 ## Memory rules for `rkey.exe`
 

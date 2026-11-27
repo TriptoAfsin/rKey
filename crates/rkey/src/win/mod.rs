@@ -7,6 +7,7 @@ pub mod daemon;
 pub mod input;
 pub mod process;
 pub mod registry;
+pub mod service;
 pub mod startup;
 pub mod tray;
 pub mod window_ops;

@@ -869,10 +869,18 @@ impl SettingsApp {
                             .text_size(px(12.))
                             .text_color(vcolor)
                             .when(verdict.level() == Level::Ok, |d| {
-                                d.child(gpui_component::Icon::new(IconName::Check).xsmall())
+                                d.child(
+                                    gpui_component::Icon::new(IconName::Check)
+                                        .xsmall()
+                                        .mt(px(3.)),
+                                )
                             })
                             .when(matches!(verdict.level(), Level::Warn | Level::Bad), |d| {
-                                d.child(gpui_component::Icon::new(IconName::TriangleAlert).xsmall())
+                                d.child(
+                                    gpui_component::Icon::new(IconName::TriangleAlert)
+                                        .xsmall()
+                                        .mt(px(3.)),
+                                )
                             })
                             .child(div().flex_1().min_w_0().child(verdict.message())),
                     ),

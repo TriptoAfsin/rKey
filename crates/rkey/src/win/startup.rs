@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Starting at sign-in. A Windows service can't do this job: services run in
-//! session 0 with no desktop, where hotkeys, typing and moving windows do
-//! nothing. So rKey uses one of two things (AGENTS.md, "Start at sign-in"):
+//! How rKey starts with Windows. Only one of these is ever set up:
 //!
-//! - the `Run` registry value, which needs no admin rights, or
-//! - a Task Scheduler task that runs rKey with admin rights at sign-in, so it
-//!   can also type into and move admin windows. Making it asks for admin once.
+//! - **On:** the `Run` registry value. No admin rights needed.
+//! - **Elevated:** a Task Scheduler task that starts rKey with admin rights at
+//!   sign-in, so hotkeys also work in admin windows. Asks for admin once.
+//! - **Service:** the rKey Windows service (service.rs), which starts rKey in
+//!   whoever signs in and restarts it if it stops. Optionally with admin
+//!   rights. Asks for admin once.
+//!
+//! The hotkeys themselves always run in your session: a service on its own
+//! can't see the keyboard (services run in session 0, with no desktop).
 
 use std::os::windows::process::CommandExt;
 use std::process::Command;
@@ -16,7 +20,7 @@ use windows_sys::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitFo
 use windows_sys::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
-use super::{registry, wide};
+use super::{registry, service, wide};
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE: &str = "rKey";
@@ -26,10 +30,10 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Startup {
     Off,
-    /// The Run value.
     On,
-    /// The Task Scheduler task, with admin rights.
     Elevated,
+    Service,
+    ServiceElevated,
 }
 
 impl Startup {
@@ -38,6 +42,21 @@ impl Startup {
             Startup::Off => "off",
             Startup::On => "on",
             Startup::Elevated => "elevated",
+            Startup::Service => "service",
+            Startup::ServiceElevated => "service-elevated",
+        }
+    }
+    pub fn describe(self) -> &'static str {
+        match self {
+            Startup::Off => "rKey doesn't start with Windows.",
+            Startup::On => "rKey starts when you sign in.",
+            Startup::Elevated => {
+                "rKey starts when you sign in, with admin rights (Task Scheduler)."
+            }
+            Startup::Service => "The rKey Windows service starts rKey for whoever signs in.",
+            Startup::ServiceElevated => {
+                "The rKey Windows service starts rKey for whoever signs in, with admin rights."
+            }
         }
     }
 }
@@ -57,7 +76,13 @@ fn task_exists() -> bool {
 }
 
 pub fn status() -> Startup {
-    if task_exists() {
+    if service::is_installed() {
+        if service::is_elevated() {
+            Startup::ServiceElevated
+        } else {
+            Startup::Service
+        }
+    } else if task_exists() {
         Startup::Elevated
     } else if registry::get_string(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE).is_some() {
         Startup::On
@@ -91,7 +116,9 @@ fn run_elevated(file: &str, params: &str) -> Result<(), String> {
         if code == 0 {
             Ok(())
         } else {
-            Err(format!("Task Scheduler stopped with code {code}."))
+            Err(format!(
+                "That step stopped with code {code}, so nothing changed."
+            ))
         }
     }
 }
@@ -136,37 +163,83 @@ fn current_user() -> String {
     }
 }
 
-pub fn enable(elevated: bool) -> Result<Startup, String> {
-    let exe = exe();
-    if elevated {
-        let xml = task_xml(&exe, &current_user());
-        let path = std::env::temp_dir().join("rkey-task.xml");
-        // Task Scheduler wants UTF-16 with a byte-order mark for this header.
-        let mut bytes = vec![0xFF, 0xFE];
-        bytes.extend(xml.encode_utf16().flat_map(u16::to_le_bytes));
-        std::fs::write(&path, bytes).map_err(|e| format!("couldn't write the task file: {e}"))?;
-        let params = format!("/Create /TN \"{TASK_NAME}\" /XML \"{}\" /F", path.display());
-        let result = run_elevated("schtasks.exe", &params);
-        let _ = std::fs::remove_file(&path);
-        result?;
-        registry::delete_value(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE);
-        Ok(Startup::Elevated)
+/// Sets up one way of starting, and removes the others. Anything that needs
+/// admin rights happens in one elevated `rkey.exe startup apply <mode>`, so
+/// Windows asks at most once.
+pub fn set(mode: Startup) -> Result<Startup, String> {
+    let needs_admin = matches!(
+        mode,
+        Startup::Elevated | Startup::Service | Startup::ServiceElevated
+    ) || service::is_installed()
+        || task_exists();
+    if needs_admin {
+        run_elevated(&exe(), &format!("startup apply {}", mode.as_str()))?;
     } else {
-        if task_exists() {
-            run_elevated("schtasks.exe", &format!("/Delete /TN \"{TASK_NAME}\" /F"))?;
+        apply(mode)?;
+    }
+    Ok(status())
+}
+
+/// Does the work of `set`. Runs elevated when admin rights are involved.
+pub fn apply(mode: Startup) -> Result<(), String> {
+    let exe = exe();
+    // Remove whatever isn't wanted.
+    if !matches!(mode, Startup::Service | Startup::ServiceElevated) && service::is_installed() {
+        service::uninstall()?;
+    }
+    if mode != Startup::Elevated && task_exists() {
+        let _ = Command::new("schtasks.exe")
+            .args(["/Delete", "/TN", TASK_NAME, "/F"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+    }
+    if mode != Startup::On {
+        registry::delete_value(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE);
+    }
+    // Set up the one that is.
+    match mode {
+        Startup::Off => Ok(()),
+        Startup::On => {
+            if registry::set_string(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE, &format!("\"{exe}\"")) {
+                Ok(())
+            } else {
+                Err("Windows didn't let rKey add itself to start-up.".into())
+            }
         }
-        if registry::set_string(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE, &format!("\"{exe}\"")) {
-            Ok(Startup::On)
-        } else {
-            Err("Windows didn't let rKey add itself to start-up.".into())
+        Startup::Elevated => {
+            let xml = task_xml(&exe, &current_user());
+            let path = std::env::temp_dir().join("rkey-task.xml");
+            // Task Scheduler wants UTF-16 with a byte-order mark for this header.
+            let mut bytes = vec![0xFF, 0xFE];
+            bytes.extend(xml.encode_utf16().flat_map(u16::to_le_bytes));
+            std::fs::write(&path, bytes)
+                .map_err(|e| format!("couldn't write the task file: {e}"))?;
+            let ok = Command::new("schtasks.exe")
+                .args(["/Create", "/TN", TASK_NAME, "/XML"])
+                .arg(&path)
+                .arg("/F")
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+                .is_ok_and(|o| o.status.success());
+            let _ = std::fs::remove_file(&path);
+            if ok {
+                Ok(())
+            } else {
+                Err("Task Scheduler didn't create rKey's task.".into())
+            }
         }
+        Startup::Service => service::install(false),
+        Startup::ServiceElevated => service::install(true),
     }
 }
 
-pub fn disable() -> Result<Startup, String> {
-    registry::delete_value(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE);
-    if task_exists() {
-        run_elevated("schtasks.exe", &format!("/Delete /TN \"{TASK_NAME}\" /F"))?;
-    }
-    Ok(Startup::Off)
+pub fn parse(s: &str) -> Option<Startup> {
+    Some(match s {
+        "off" => Startup::Off,
+        "on" => Startup::On,
+        "elevated" => Startup::Elevated,
+        "service" => Startup::Service,
+        "service-elevated" => Startup::ServiceElevated,
+        _ => return None,
+    })
 }

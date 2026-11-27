@@ -36,7 +36,13 @@ Download from the [latest release](https://github.com/TriptoAfsin/rKey/releases/
 2. Coming from WinHotKey? Quit it and turn off its *Run on Windows startup*, or the two will fight over the same keys. rKey shows a warning sign next to any shortcut another program still holds.
 3. Choose **New hotkey**, press the keys you want, pick what rKey should do, and save. It works straight away.
 
-To let hotkeys type into and move admin windows too, open Settings (the gear) and turn on **Work in admin windows too**. Windows asks for admin rights once; after that rKey starts with them at every sign-in, without asking.
+**How rKey starts** is in Settings (the gear), under *Starts with Windows*:
+
+- **When I sign in** (the default): the small `rkey.exe` starts when you sign in. No admin rights needed.
+- **When I sign in, with admin rights**: hotkeys also type into and move admin windows. Windows asks for admin rights once, never at sign-in.
+- **As a Windows service** (with or without admin rights): the rKey service starts with Windows, starts rKey for whoever signs in, and restarts it if it ever stops. You'll find it in Services as *rKey hotkeys*.
+
+The hotkeys themselves always run in your session, because Windows only gives the keyboard to programs on your desktop; the service is what keeps them running.
 
 To uninstall, use Windows Settings › Apps. Your hotkeys stay in `%APPDATA%\rKey` in case you come back.
 

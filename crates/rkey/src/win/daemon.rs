@@ -324,9 +324,9 @@ fn on_tray_menu(hwnd: HWND) {
             // May ask for admin rights, so it runs off the message loop.
             std::thread::spawn(move || {
                 let r = if starts {
-                    startup::disable()
+                    startup::set(startup::Startup::Off)
                 } else {
-                    startup::enable(false)
+                    startup::set(startup::Startup::On)
                 };
                 if let Err(e) = r {
                     log(&format!("start at sign-in: {e}"));

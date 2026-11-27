@@ -4,6 +4,17 @@ All notable changes to rKey. The format follows [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-27
+
+### Added
+
+- Start rKey as a Windows service: the rKey service starts rKey for whoever signs in and restarts it if it stops, optionally with admin rights. Settings has a single *Starts with Windows* choice for all four ways; `rkey startup enable --service [--elevated]` does the same.
+
+### Fixed
+
+- The rKey window can be dragged by its title bar again (and snapped, and moved to another monitor). A focus-tracking area around the title bar made gpui swallow the press.
+- The warning sign under the shortcut lines up with its text.
+
 ## [0.1.0] - 2026-11-27
 
 The first release: hotkeys, the tray icon, the settings window and the command line.

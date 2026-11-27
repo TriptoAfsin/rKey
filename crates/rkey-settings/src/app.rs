@@ -1223,6 +1223,8 @@ impl SettingsApp {
         let startup = match self.startup.as_deref() {
             Some("elevated") => "Starts at sign-in, works in admin windows",
             Some("on") => "Starts at sign-in",
+            Some("service") => "Started by the rKey service",
+            Some("service-elevated") => "Started by the rKey service, works in admin windows",
             Some("off") => "Doesn\u{2019}t start at sign-in",
             _ => "",
         };
@@ -1276,10 +1278,6 @@ impl SettingsApp {
         };
         let section =
             |title: &'static str| div().font_weight(FontWeight::SEMIBOLD).mt_2().child(title);
-        let startup = self.startup.as_deref();
-        let starts = matches!(startup, Some("on" | "elevated"));
-        let elevated = startup == Some("elevated");
-        let busy = self.startup_busy;
         let mode = self.cfg.settings.theme;
         let mode_btn = |label: &'static str, m: ThemeMode, cx: &mut Context<Self>| {
             Button::new(SharedString::from(format!("mode-{label}")))
@@ -1297,32 +1295,8 @@ impl SettingsApp {
         let dir = self.dir.clone();
         v_flex()
             .gap_3()
-            .child(section("Startup"))
-            .child(row(
-                "Start rKey when I sign in",
-                "rkey.exe waits in the background, using about 2 MB and no CPU.",
-                Switch::new("s-startup")
-                    .checked(starts)
-                    .disabled(busy)
-                    .on_click(cx.listener(move |this, _: &bool, _, cx| {
-                        this.set_startup(if starts { &["startup", "disable"] } else { &["startup", "enable"] }, cx)
-                    }))
-                    .into_any_element(),
-            ))
-            .child(row(
-                "Work in admin windows too",
-                "Windows stops normal apps from typing into admin windows. This starts rKey with admin rights through Task Scheduler, so Windows asks once now, never at sign-in.",
-                Switch::new("s-elevated")
-                    .checked(elevated)
-                    .disabled(busy || !starts)
-                    .on_click(cx.listener(move |this, _: &bool, _, cx| {
-                        this.set_startup(
-                            if elevated { &["startup", "enable"] } else { &["startup", "enable", "--elevated"] },
-                            cx,
-                        )
-                    }))
-                    .into_any_element(),
-            ))
+            .child(section("Starts with Windows"))
+            .child(self.render_startup_choices(p, cx))
             .child(section("Appearance"))
             .child(row(
                 "Mode",
@@ -1374,6 +1348,96 @@ impl SettingsApp {
                     })
                     .into_any_element(),
             ))
+    }
+
+    fn render_startup_choices(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        const CHOICES: [(&str, &str, &str, &[&str]); 5] = [
+            (
+                "off",
+                "Don't start with Windows",
+                "Start rKey yourself when you want it.",
+                &["startup", "disable"],
+            ),
+            (
+                "on",
+                "When I sign in",
+                "Starts the small rkey.exe when you sign in. No admin rights needed.",
+                &["startup", "enable"],
+            ),
+            (
+                "elevated",
+                "When I sign in, with admin rights",
+                "Also works in admin windows. Uses Task Scheduler, so Windows asks for admin once, never at sign-in.",
+                &["startup", "enable", "--elevated"],
+            ),
+            (
+                "service",
+                "As a Windows service",
+                "The rKey service starts with Windows, starts rKey for whoever signs in, and restarts it if it ever stops. Windows asks for admin once.",
+                &["startup", "enable", "--service"],
+            ),
+            (
+                "service-elevated",
+                "As a Windows service, with admin rights",
+                "Same, and rKey also works in admin windows.",
+                &["startup", "enable", "--service", "--elevated"],
+            ),
+        ];
+        let current = self.startup.clone();
+        let busy = self.startup_busy;
+        v_flex()
+            .gap_1()
+            .children(CHOICES.iter().map(|(id, title, help, args)| {
+                let on = current.as_deref() == Some(*id);
+                let args: &'static [&'static str] = args;
+                h_flex()
+                    .id(SharedString::from(format!("startup-{id}")))
+                    .items_start()
+                    .gap_3()
+                    .p_2()
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(if on { p.accent } else { p.line })
+                    .when(on, |d| d.bg(p.sel))
+                    .when(!on && !busy, |d| {
+                        d.hover(|s| s.bg(p.hover)).cursor_pointer()
+                    })
+                    .when(busy, |d| d.opacity(0.6))
+                    .child(
+                        div()
+                            .mt(px(3.))
+                            .size(px(14.))
+                            .flex_none()
+                            .rounded_full()
+                            .border_1()
+                            .border_color(if on { p.accent } else { p.faint })
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .when(on, |d| {
+                                d.child(div().size(px(6.)).rounded_full().bg(p.accent))
+                            }),
+                    )
+                    .child(
+                        v_flex()
+                            .min_w_0()
+                            .child(div().font_weight(FontWeight::MEDIUM).child(*title))
+                            .child(div().text_size(px(12.)).text_color(p.faint).child(*help)),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if !on && !this.startup_busy {
+                            this.set_startup(args, cx);
+                        }
+                    }))
+            }))
+            .when(busy, |d| {
+                d.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(p.faint)
+                        .child("Changing it\u{2026} Windows may ask for admin rights."),
+                )
+            })
     }
 
     fn render_overlay(
@@ -1568,7 +1632,6 @@ impl Render for SettingsApp {
         let toast = self.render_toast(&p, cx);
         v_flex()
             .key_context("RKey")
-            .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &NewHotkey, window, cx| {
                 this.open_editor(None, None, window, cx)
             }))
@@ -1595,8 +1658,13 @@ impl Render for SettingsApp {
             // Dialogs and the toast cover everything below the title bar, never
             // the bar itself, so the window can always be dragged, snapped or
             // moved to another monitor.
+            // Focus is tracked below the title bar only. In gpui 0.2.2 on Windows a
+            // press inside a focus-tracking element counts as handled, and the
+            // title bar's press then never reaches Windows, so the window can't be
+            // dragged (Kitab's patch_gpui.py, patch 6, explains the same thing).
             .child(
                 div()
+                    .track_focus(&self.focus)
                     .relative()
                     .flex_1()
                     .min_h_0()
