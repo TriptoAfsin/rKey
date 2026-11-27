@@ -4,6 +4,7 @@
   rKey's MSIX manifest, for the Microsoft Store. tools/package_msix.py fills in
   @VERSION@ (x.y.z.0: the Store keeps the fourth number) and @ARCH@.
 
+  Store ID 9NT7MMML1G58; this identity matches Partner Center (checked 2026-11-27).
   Identity: Name and Publisher must be exactly what Partner Center reserved
   for the product (Product management > Product identity). The Publisher below
   is the TriptoAfsin account's (the same as Kitab Reader's); confirm the Name
