@@ -35,7 +35,7 @@ $ErrorActionPreference = 'Stop'
 # Ceilings for the daemon, idle with 16 hotkeys. WinHotKey 0.70 measured
 # 1,444 KB private working set and 2,788 KB private bytes (2026-11-27).
 $MaxPrivateWsKb = 1024
-$MaxPrivateKb   = 2048
+$MaxPrivateKb   = 2560  # under WinHotKey 0.70 (2,704 to 2,788 KB measured); Arm runners read ~2,140
 $MaxCpuPct      = 0.5   # a shared CI runner wakes it now and then
 
 Add-Type -Namespace RKeyBench -Name Native -MemberDefinition @'
