@@ -1,0 +1,14 @@
+{
+  "label": "x64",
+  "date": "2026-11-27",
+  "machine": "INTEL(R) XEON(R) PLATINUM 8573C, Microsoft Windows Server 2025 Datacenter",
+  "daemon": {
+    "private_ws_kb": 164.0,
+    "private_kb": 1796.0,
+    "ws_kb": 416.0,
+    "cpu_pct": 0.0,
+    "handles": 153,
+    "threads": 1,
+    "exe_kb": 896.0
+  }
+}
