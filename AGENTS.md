@@ -28,7 +28,8 @@ crates/
   rkey-settings/   rkey-settings.exe: the GPUI settings window.
 assets/icon/       rkey.svg (app), rkey-tray.svg (tray). The only icon sources.
 packaging/windows/ Inno Setup script, app manifest, .ico files made from the SVGs.
-docs/perf/         Benchmark results, one file per release.
+tools/             bench.ps1 (memory and CPU numbers), make_icons.py (the .ico files).
+docs/perf/         Benchmark results, <tag>-<arch>.json per release (CI writes them).
 ```
 
 ## How the pieces talk
