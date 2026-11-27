@@ -50,6 +50,18 @@ The hotkeys always run in the user's session, in `rkey.exe`: Windows only delive
 
 Changing between them needs admin rights whenever a task or the service is involved; `startup::set` does all of it in one elevated `rkey.exe startup apply <mode>`, so Windows asks at most once. CLI: `rkey startup enable [--elevated] [--service]`, `rkey startup disable`, `rkey startup status --json`. Windows starts the service as `rkey.exe service run [--elevated]`.
 
+## End-to-end tests
+
+`crates/rkey-e2e` drives the real `rkey.exe` and `rkey-settings.exe` in an isolated instance: `RKEY_INSTANCE=<name>` (rkey_core::instance) gives them their own daemon window class, single-instance locks, data folder (portable, in %TEMP%) and WinHotKey test key, so tests run beside a real rKey without touching it. Test hotkeys are Ctrl+Alt+Shift+F13 and up.
+
+```powershell
+cargo build -p rkey -p rkey-settings -p rkey-e2e --features rkey-settings/e2e
+target\debug\rkey-e2e.exe --bin-dir target\debug                 # A, C, D, E
+target\debug\rkey-e2e.exe --bin-dir target\debug --real-input    # also B and D6: presses keys, moves the pointer
+```
+
+Flows: **A** daemon (start, single instance, reload on edit, broken config, pause/resume, taken shortcuts, quit) · **B** real key presses (hidden command, typed text, window snapping) · **C** command line (version, check, list, WinHotKey import, export, exit codes) · **D** the window through its automation channel (create, clash, toggle, remove/undo, view and theme, title-bar drag, position restore) · **E** the MSIX builds. The automation channel (`rkey-settings/src/automation.rs`, a localhost line-JSON socket) exists only with the `e2e` feature; CI checks the release build doesn't contain it. Every new feature gets a flow.
+
 ## Microsoft Store (MSIX)
 
 `tools/package_msix.py <version> <arch> <folder>` builds `dist/rKey_<version>_<arch>.msix` from `packaging/windows/msix/AppxManifest.xml` (release.yml runs it and keeps the result as the `rkey-msstore-<arch>` artifact; the Store signs it, so it isn't a release download). Partner Center steps live outside the repo, in `M:\Random Projects\rKey - Microsoft Store Listing`.

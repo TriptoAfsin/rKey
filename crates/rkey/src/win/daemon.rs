@@ -40,7 +40,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_QUIT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_POPUP,
 };
 
-use super::{COPYDATA_TAG, DAEMON_CLASS, actions, process, startup, tray, wide};
+use super::{COPYDATA_TAG, actions, daemon_class, process, startup, tray, wide};
 
 const SETTINGS_HOTKEY_ID: i32 = 0xBF00;
 const TIMER_RELOAD: usize = 1;
@@ -412,7 +412,7 @@ pub fn run() {
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
 
     // One daemon per user session. A second start just asks the first to reload.
-    let mutex_name = wide("Local\\rKey.Daemon");
+    let mutex_name = wide(rkey_core::instance::scoped("Local\\rKey.Daemon"));
     // SAFETY: the mutex is kept for the life of the process.
     let _mutex: HANDLE = unsafe { CreateMutexW(std::ptr::null(), 1, mutex_name.as_ptr()) };
     // SAFETY: reads this thread's last error, set by CreateMutexW.
@@ -421,7 +421,7 @@ pub fn run() {
         return;
     }
 
-    let class = wide(DAEMON_CLASS);
+    let class = wide(daemon_class());
     // SAFETY: registers a window class whose name outlives it, then creates a
     // hidden popup window of that class (a real window, so the tray menu can
     // take focus; it's never shown).

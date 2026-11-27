@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Small registry helpers, and reading WinHotKey's hotkeys.
 
-use rkey_core::winhotkey::{Entry, REGISTRY_KEY};
+use rkey_core::winhotkey::Entry;
 use windows_sys::Win32::Foundation::ERROR_SUCCESS;
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_READ, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegCloseKey,
@@ -107,11 +107,12 @@ fn subkeys(root: HKEY, path: &str) -> Vec<String> {
 /// WinHotKey's hotkeys for this user, if it was ever set up.
 pub fn winhotkey_entries() -> Vec<Entry> {
     let mut out = Vec::new();
-    for name in subkeys(HKEY_CURRENT_USER, REGISTRY_KEY) {
+    let root = rkey_core::instance::winhotkey_registry_key();
+    for name in subkeys(HKEY_CURRENT_USER, &root) {
         let Ok(code) = name.parse::<u32>() else {
             continue;
         };
-        let path = format!("{REGISTRY_KEY}\\{name}");
+        let path = format!("{root}\\{name}");
         let s = |v: &str| get_string(HKEY_CURRENT_USER, &path, v).unwrap_or_default();
         out.push(Entry {
             code,

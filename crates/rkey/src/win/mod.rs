@@ -29,7 +29,10 @@ pub fn from_wide(buf: &[u16]) -> String {
 
 /// The window class of the daemon's hidden window, which the settings window
 /// and the CLI find it by.
-pub const DAEMON_CLASS: &str = "rKey.Daemon";
+/// (`rKey.Daemon.<instance>` for a separate test instance: rkey_core::instance.)
+pub fn daemon_class() -> String {
+    rkey_core::instance::scoped("rKey.Daemon")
+}
 /// `COPYDATASTRUCT::dwData` for rKey's commands ("RK").
 pub const COPYDATA_TAG: usize = 0x524B;
 
@@ -86,7 +89,7 @@ pub fn send_to_daemon(command: &str) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         FindWindowW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_COPYDATA,
     };
-    let class = wide(DAEMON_CLASS);
+    let class = wide(daemon_class());
     // SAFETY: class is a valid null-terminated string; a null title matches any.
     let hwnd = unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) };
     if hwnd.is_null() {

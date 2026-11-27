@@ -4,6 +4,21 @@ All notable changes to rKey. The format follows [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added
+
+- Microsoft Store package (MSIX): a startup task Windows manages, the `rkey` command in terminals, and tiles in every size. Built by the release workflow as an artifact for Partner Center.
+- Motion: dialogs ease in, toasts slide up, the list and keyboard views cross-fade, all off when Settings > Animations or Windows' Animation effects is off.
+- End-to-end tests (`crates/rkey-e2e`) for the daemon, the command line, the window and the Store package, in an isolated instance beside a real rKey.
+
+### Changed
+
+- Options (typing method, window display, if already open, media, mode, keyboard layers) show which one is chosen clearly.
+- The Description box shows the hotkey's own name as its placeholder.
+
+### Fixed
+
+- The window's position is saved as soon as a move or resize settles, so it survives however the window ends.
+
 ## [0.1.1] - 2026-11-27
 
 ### Added

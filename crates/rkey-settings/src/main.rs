@@ -9,6 +9,8 @@
 
 mod app;
 mod assets;
+#[cfg(feature = "e2e")]
+mod automation;
 mod bounds;
 mod editor;
 mod theme;

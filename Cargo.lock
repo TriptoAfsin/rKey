@@ -4748,6 +4748,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rkey-e2e"
+version = "0.1.1"
+dependencies = [
+ "rkey-core",
+ "serde_json",
+ "windows-sys 0.60.2",
+]
+
+[[package]]
 name = "rkey-settings"
 version = "0.1.1"
 dependencies = [

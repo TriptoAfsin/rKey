@@ -30,7 +30,7 @@ fn wide(s: &str) -> Vec<u16> {
 /// Returns false (after bringing it forward) when a settings window is
 /// already open.
 pub fn claim_single_instance() -> bool {
-    let name = wide("Local\\rKey.Settings");
+    let name = wide(&rkey_core::instance::scoped("Local\\rKey.Settings"));
     // SAFETY: the mutex handle lives as long as the process.
     unsafe { CreateMutexW(std::ptr::null(), 1, name.as_ptr()) };
     // SAFETY: reads this thread's last error, set just above.
@@ -117,14 +117,14 @@ pub fn system_animations() -> bool {
 }
 
 pub fn daemon_running() -> bool {
-    let class = wide("rKey.Daemon");
+    let class = wide(&rkey_core::instance::scoped("rKey.Daemon"));
     // SAFETY: plain lookup.
     !unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) }.is_null()
 }
 
 /// Same protocol as `rkey.exe`'s `send_to_daemon`.
 pub fn send_to_daemon(command: &str) -> bool {
-    let class = wide("rKey.Daemon");
+    let class = wide(&rkey_core::instance::scoped("rKey.Daemon"));
     // SAFETY: plain lookup.
     let hwnd = unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) };
     if hwnd.is_null() {

@@ -32,5 +32,9 @@ features = [
     "Win32_UI_WindowsAndMessaging",
 ]
 
+[features]
+# The end-to-end automation channel (src/automation.rs). Never in release builds.
+e2e = []
+
 [build-dependencies]
 embed-resource = "3"

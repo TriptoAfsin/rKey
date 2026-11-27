@@ -9,6 +9,7 @@ pub mod builtin;
 pub mod config;
 pub mod conflict;
 pub mod geometry;
+pub mod instance;
 pub mod keys;
 pub mod paths;
 pub mod status;

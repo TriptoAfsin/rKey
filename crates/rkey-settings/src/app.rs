@@ -104,6 +104,8 @@ pub struct SettingsApp {
     toast_seq: u64,
     /// Bumped whenever a dialog opens, so its entrance plays each time.
     overlay_seq: u64,
+    /// Bumped on every move or resize; the position is saved once it settles.
+    bounds_seq: u64,
     focus: FocusHandle,
     list_focus: FocusHandle,
     pub overlay_focus: FocusHandle,
@@ -143,6 +145,28 @@ impl SettingsApp {
                 }
             }),
         );
+        // Remember where the window is, once a move or resize settles, so the
+        // position survives however the window ends (bounds.rs).
+        subs.push(
+            cx.observe_window_bounds(window, |this: &mut Self, window, cx| {
+                this.bounds_seq += 1;
+                let seq = this.bounds_seq;
+                let wb = window.window_bounds();
+                let dir = this.dir.clone();
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(400))
+                        .await;
+                    let still = this
+                        .update(cx, |this, _| this.bounds_seq == seq)
+                        .unwrap_or(false);
+                    if still {
+                        crate::bounds::save(&dir, wb);
+                    }
+                })
+                .detach();
+            }),
+        );
         let selected = cfg.hotkeys.first().map(|h| h.id.clone());
         let mut me = SettingsApp {
             dir,
@@ -168,6 +192,7 @@ impl SettingsApp {
             toast: None,
             toast_seq: 0,
             overlay_seq: 0,
+            bounds_seq: 0,
             focus: cx.focus_handle(),
             list_focus: cx.focus_handle(),
             overlay_focus: cx.focus_handle(),
@@ -178,6 +203,8 @@ impl SettingsApp {
         me.refresh_startup(cx);
         me.refresh_winhotkey(cx);
         window.focus(&me.list_focus);
+        #[cfg(feature = "e2e")]
+        crate::automation::start(&me.dir, window, cx);
         me
     }
 
@@ -501,7 +528,7 @@ impl SettingsApp {
 
     /// The verdict for a saved hotkey's row, including what the daemon
     /// found when it tried to register it.
-    fn row_verdict(&self, h: &Hotkey) -> Verdict {
+    pub(crate) fn row_verdict(&self, h: &Hotkey) -> Verdict {
         if h.enabled
             && self.running
             && self.status.as_ref().and_then(|s| s.state_of(&h.id)) == Some(RegState::Taken)
@@ -1705,6 +1732,64 @@ fn legend(color: Hsla, text: &'static str, p: &Palette) -> impl IntoElement {
                 .border_color(p.keycap_line),
         )
         .child(text)
+}
+
+#[cfg(feature = "e2e")]
+impl SettingsApp {
+    pub fn e2e_state(&self, cx: &App) -> serde_json::Value {
+        use serde_json::json;
+        let hotkeys: Vec<_> = self
+            .cfg
+            .hotkeys
+            .iter()
+            .map(|h| {
+                let v = self.row_verdict(h);
+                json!({
+                    "id": h.id, "keys": h.keys.to_string(), "name": h.display_name(),
+                    "enabled": h.enabled, "action": h.action.kind().short(),
+                    "flagged": h.enabled && v.flags_row(), "verdict": v.message(),
+                })
+            })
+            .collect();
+        let editor = self.editor.as_ref().map(|e| {
+            let v = self.live_verdict(e.chord(), e.original_id.as_deref());
+            json!({
+                "keys": e.chord().map(|c| c.to_string()), "kind": e.kind.short(),
+                "verdict": v.message(), "level": format!("{:?}", v.level()).to_lowercase(),
+                "can_save": v.can_save(), "op": format!("{:?}", e.op),
+                "name": e.name.read(cx).value().to_string(),
+            })
+        });
+        json!({
+            "view": if self.view == ViewMode::Keyboard { "keyboard" } else { "list" },
+            "theme": format!("{:?}", self.cfg.settings.theme).to_lowercase(),
+            "dark": theme::get(cx).dark,
+            "selected": self.selected, "editor": editor, "settings_open": self.settings_open,
+            "toast": self.toast.as_ref().map(|t| t.text.to_string()),
+            "running": self.running, "hotkeys": hotkeys,
+        })
+    }
+
+    pub fn e2e_undo(&mut self, cx: &mut Context<Self>) {
+        self.undo(cx);
+    }
+
+    pub fn e2e_set_view(&mut self, keyboard: bool, cx: &mut Context<Self>) {
+        self.view = if keyboard {
+            ViewMode::Keyboard
+        } else {
+            ViewMode::List
+        };
+        cx.notify();
+    }
+
+    pub fn e2e_open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.editor = None;
+        self.settings_open = true;
+        self.overlay_seq += 1;
+        window.focus(&self.overlay_focus);
+        cx.notify();
+    }
 }
 
 impl Focusable for SettingsApp {
