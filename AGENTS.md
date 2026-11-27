@@ -52,7 +52,7 @@ Changing between them needs admin rights whenever a task or the service is invol
 
 ## Microsoft Store (MSIX)
 
-`tools/package_msix.py <version> <arch> <folder>` builds `dist/rKey_<version>_<arch>.msix` from `packaging/windows/msix/AppxManifest.xml` (release.yml runs it and keeps the result as the `rkey-msstore-<arch>` artifact; the Store signs it, so it isn't a release download). Partner Center steps live outside the repo, in `M:\Random ProjectsKey - Microsoft Store Listing`.
+`tools/package_msix.py <version> <arch> <folder>` builds `dist/rKey_<version>_<arch>.msix` from `packaging/windows/msix/AppxManifest.xml` (release.yml runs it and keeps the result as the `rkey-msstore-<arch>` artifact; the Store signs it, so it isn't a release download). Partner Center steps live outside the repo, in `M:\Random Projects\rKey - Microsoft Store Listing`.
 
 In the package (`win::packaged()`):
 - rkey-settings.exe is the app in Start; the manifest's `windows.startupTask` starts rkey.exe at sign-in, and Windows manages it (Settings > Apps > Startup). `startup::status()` says `store` and `set()` refuses.
