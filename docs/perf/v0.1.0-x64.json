@@ -1,0 +1,14 @@
+{
+  "label": "x64",
+  "date": "2026-11-27",
+  "machine": "AMD EPYC 9V74 80-Core Processor, Microsoft Windows Server 2025 Datacenter",
+  "daemon": {
+    "private_ws_kb": 176.0,
+    "private_kb": 1680.0,
+    "ws_kb": 408.0,
+    "cpu_pct": 0.0,
+    "handles": 143,
+    "threads": 1,
+    "exe_kb": 888.0
+  }
+}

@@ -82,7 +82,7 @@ rKey is two programs. `rkey.exe` stays running and does the work, with no UI fra
 *Measured side by side by `tools/bench.ps1` on a Windows 11 desktop (AMD Ryzen 9 9900X) on 27 November 2026, 16 hotkeys each. Task Manager's "Memory" column is the private working set, which Windows trims the longer a program sits idle (WinHotKey read 1,444 KB one day and 20 KB after hours idle), so private bytes is the fair comparison. The settings window draws with the GPU, which costs memory while it's open; that is why it is a separate program.*
 <!-- perf:end -->
 
-Every number comes from [`tools/bench.ps1`](tools/bench.ps1), which starts each program with the same hotkeys, waits for it to settle, and reads Windows' own counters. Each release adds its build machine's numbers to its release notes.
+Every number comes from [`tools/bench.ps1`](tools/bench.ps1), which starts each program with the same hotkeys, waits for it to settle, and reads Windows' own counters. Each release also measures its own build on GitHub's machines: the numbers are in its release notes and in [docs/perf](docs/perf).
 
 ## Command line
 

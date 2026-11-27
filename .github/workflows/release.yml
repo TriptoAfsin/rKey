@@ -204,13 +204,13 @@ jobs:
           gh api -X PATCH "repos/$REPO/releases/$ID" -f tag_name="$TAG" -F body=@body.md \
             -F draft=false -f make_latest=true --jq .html_url
 
-  # The README's "How light is it?" table follows each stable release: the x64
-  # numbers replace the block between <!-- perf:start --> and <!-- perf:end -->,
-  # and the full run is kept in docs/perf/<tag>.json.
-  readme:
+  # Each stable release keeps its build machine's numbers in docs/perf/<tag>.json
+  # (they're also in the release notes). README's table stays the side-by-side
+  # comparison with WinHotKey on one real machine, which a CI runner can't do.
+  perf-record:
     needs: [publish]
     if: always() && github.event_name == 'push' && needs.publish.result == 'success' && !contains(github.ref_name, '-')
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
@@ -222,17 +222,22 @@ jobs:
           pattern: bench-*
           merge-multiple: true
           path: bench
-      - name: Update the README numbers
-        shell: pwsh
+      - name: Record the numbers
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
-          Copy-Item bench/bench-x64.json "docs/perf/${{ github.ref_name }}.json"
-          pwsh tools/update_readme_perf.ps1 -Json bench/bench-x64.json -Tag "${{ github.ref_name }}"
-          git diff --quiet
-          if ($LASTEXITCODE -eq 0) { "README already has these numbers"; exit 0 }
+          set -euo pipefail
+          mkdir -p docs/perf
+          for f in bench/bench-*.json; do
+            arch=$(basename "$f" .json | sed 's/^bench-//')
+            cp "$f" "docs/perf/${TAG}-${arch}.json"
+          done
+          git add docs/perf
+          if git diff --cached --quiet; then echo "Already recorded"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add README.md docs/perf
-          git commit -m "docs: performance numbers for ${{ github.ref_name }}"
+          git commit -m "docs: performance numbers for $TAG"
           git push origin HEAD:main
 
   # winget follows the release. WINGET_TOKEN: a classic token with public_repo
