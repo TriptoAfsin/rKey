@@ -53,6 +53,8 @@ struct Daemon {
     loaded_stamp: Option<(SystemTime, u64)>,
     config_error: Option<String>,
     paused: bool,
+    /// Started by the rKey service (`rkey.exe --supervised`).
+    supervised: bool,
     /// Registered ids (index + 1) of hotkeys that work everywhere.
     global: Vec<i32>,
     /// Registered ids of app-specific hotkeys, right now.
@@ -289,6 +291,24 @@ fn on_command(cmd: &str) -> bool {
             open_settings();
             true
         }
+        // The settings window closed: say rKey is still here, in the tray.
+        "window-closed" => with(|d| {
+            if d.cfg.settings.close_notice {
+                let keys = d
+                    .cfg
+                    .settings
+                    .settings_hotkey
+                    .map(|c| c.to_string().replace('+', " + "));
+                let how = match keys {
+                    Some(k) => format!(
+                        "Your hotkeys keep working. Open rKey from the tray icon, or press {k}."
+                    ),
+                    None => "Your hotkeys keep working. Open rKey from the tray icon.".to_string(),
+                };
+                tray::notify(d.hwnd, d.paused, "rKey is still running", &how);
+            }
+        })
+        .is_some(),
         "quit" => {
             with(|d| d.hwnd).map(|h| {
                 // SAFETY: our own window.
@@ -311,8 +331,9 @@ fn on_command(cmd: &str) -> bool {
 fn on_tray_menu(hwnd: HWND) {
     let paused = with(|d| d.paused).unwrap_or(false);
     let starts = startup::status() != startup::Startup::Off;
+    let supervised = with(|d| d.supervised).unwrap_or(false);
     // No borrow is held here: the menu runs its own message loop.
-    match tray::menu(hwnd, paused, starts) {
+    match tray::menu(hwnd, paused, starts, supervised) {
         tray::CMD_OPEN => open_settings(),
         tray::CMD_PAUSE => {
             with(|d| d.set_paused(!paused));
@@ -407,7 +428,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
     }
 }
 
-pub fn run() {
+pub fn run(supervised: bool) {
     // SAFETY: called once before any window exists.
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
 
@@ -462,6 +483,7 @@ pub fn run() {
             loaded_stamp: None,
             config_error: None,
             paused: false,
+            supervised,
             global: Vec::new(),
             scoped: Vec::new(),
             hook: std::ptr::null_mut(),

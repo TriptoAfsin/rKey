@@ -61,10 +61,46 @@ pub struct Settings {
     pub settings_hotkey: Option<Chord>,
     #[serde(default = "yes")]
     pub animations: bool,
+    /// "windows" (Windows' accent colour) or a colour as "#RRGGBB".
+    #[serde(default = "default_accent")]
+    pub accent: String,
+    /// The whole window's size, in percent (90 to 125).
+    #[serde(default = "hundred")]
+    pub ui_scale: u32,
+    #[serde(default)]
+    pub text_size: TextSize,
+    /// A tray notification when the window closes, saying rKey keeps running.
+    #[serde(default = "yes")]
+    pub close_notice: bool,
 }
 
 fn default_settings_hotkey() -> Option<Chord> {
     "Win+Ctrl+F11".parse().ok()
+}
+fn default_accent() -> String {
+    "windows".into()
+}
+fn hundred() -> u32 {
+    100
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TextSize {
+    Small,
+    #[default]
+    Default,
+    Large,
+}
+
+impl TextSize {
+    pub fn factor(self) -> f32 {
+        match self {
+            TextSize::Small => 0.92,
+            TextSize::Default => 1.0,
+            TextSize::Large => 1.12,
+        }
+    }
 }
 
 impl Default for Settings {
@@ -74,6 +110,10 @@ impl Default for Settings {
             show_builtin: true,
             settings_hotkey: default_settings_hotkey(),
             animations: true,
+            accent: default_accent(),
+            ui_scale: 100,
+            text_size: TextSize::Default,
+            close_notice: true,
         }
     }
 }

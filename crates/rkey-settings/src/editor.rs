@@ -7,7 +7,7 @@ use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, Context, Entity, FocusHandle, FontWeight, InteractiveElement, IntoElement,
     KeyDownEvent, ParentElement, PathPromptOptions, SharedString, StatefulInteractiveElement,
-    Styled, Window, div, px, relative,
+    Styled, Window, div, relative,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::checkbox::Checkbox;
@@ -23,6 +23,7 @@ use rkey_core::template::PLACEHOLDERS;
 
 use crate::app::{SettingsApp, choice, keycaps, own_icon};
 use crate::theme::Palette;
+use crate::theme::{sz, ts};
 use crate::win;
 
 type Choice = Entity<SelectState<Vec<SharedString>>>;
@@ -356,18 +357,18 @@ fn screen(op: WindowOp, custom: Option<&CustomRect>, p: &Palette, on: bool) -> A
     let rect = |x: f32, y: f32, rw: f32, rh: f32| {
         div()
             .absolute()
-            .left(px(2. + x * (w - 4.)))
-            .top(px(2. + y * (h - 4.)))
-            .w(px((rw * (w - 4.)).max(2.)))
-            .h(px((rh * (h - 4.)).max(2.)))
-            .rounded(px(1.5))
+            .left(sz(2. + x * (w - 4.)))
+            .top(sz(2. + y * (h - 4.)))
+            .w(sz((rw * (w - 4.)).max(2.)))
+            .h(sz((rh * (h - 4.)).max(2.)))
+            .rounded(sz(1.5))
             .bg(fill)
     };
     let frame = div()
         .relative()
-        .w(px(w))
-        .h(px(h))
-        .rounded(px(3.))
+        .w(sz(w))
+        .h(sz(h))
+        .rounded(sz(3.))
         .border_1()
         .border_color(p.faint)
         .bg(p.bg);
@@ -394,7 +395,7 @@ fn screen(op: WindowOp, custom: Option<&CustomRect>, p: &Palette, on: bool) -> A
                 .items_center()
                 .justify_center()
                 .text_color(fill)
-                .text_size(px(13.))
+                .text_size(ts(13.))
                 .child("✕"),
         ),
         WindowOp::NextMonitor => Some(rect(0.55, 0.2, 0.4, 0.6)),
@@ -407,8 +408,8 @@ fn screen(op: WindowOp, custom: Option<&CustomRect>, p: &Palette, on: bool) -> A
             ),
             None => div()
                 .absolute()
-                .inset(px(5.))
-                .rounded(px(1.5))
+                .inset(sz(5.))
+                .rounded(sz(1.5))
                 .border_1()
                 .border_color(p.faint),
         }),
@@ -436,7 +437,7 @@ fn pick(
 
 fn label(text: &'static str, p: &Palette) -> impl IntoElement {
     div()
-        .text_size(px(12.))
+        .text_size(ts(12.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(p.muted)
         .child(text)
@@ -617,11 +618,11 @@ impl SettingsApp {
                 }
                 cx.notify();
             }))
-            .h(px(60.))
+            .h(sz(60.))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(8.))
+            .rounded(sz(8.))
             .border_1()
             .border_color(if recording { p.accent } else { p.keycap_line })
             .bg(p.bg)
@@ -655,26 +656,22 @@ impl SettingsApp {
                     .child(
                         h_flex()
                             .gap_2()
-                            .child(div().flex_1().child(Input::new(&ed.path).small()))
-                            .child(
-                                Button::new("browse")
-                                    .small()
-                                    .outline()
-                                    .label("Browse…")
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.browse(folder, window, cx)
-                                    })),
-                            ),
+                            .child(div().flex_1().child(Input::new(&ed.path)))
+                            .child(Button::new("browse").outline().label("Browse…").on_click(
+                                cx.listener(move |this, _, window, cx| {
+                                    this.browse(folder, window, cx)
+                                }),
+                            )),
                     )
                     .into_any_element()
             }
             ActionKind::OpenUrl => v_flex()
                 .gap_1()
                 .child(label("Web address", p))
-                .child(Input::new(&ed.url).small())
+                .child(Input::new(&ed.url))
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(ts(12.))
                         .text_color(p.faint)
                         .child("Opens in your default browser."),
                 )
@@ -688,7 +685,7 @@ impl SettingsApp {
                     .child(h_flex().gap_1().children(PLACEHOLDERS.iter().map(|ph| {
                         let ph = *ph;
                         Button::new(SharedString::from(format!("ph-{ph}")))
-                            .xsmall()
+                            .small()
                             .outline()
                             .label(ph)
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -704,38 +701,24 @@ impl SettingsApp {
                         h_flex()
                             .gap_1()
                             .child(
-                                choice(
-                                    Button::new("m-keys").small(),
-                                    method == TypeMethod::Keys,
-                                    p,
-                                    cx,
-                                )
-                                .label("Type it key by key")
-                                .on_click(cx.listener(
-                                    |this, _, _, cx| {
+                                choice(Button::new("m-keys"), method == TypeMethod::Keys, p, cx)
+                                    .label("Type it key by key")
+                                    .on_click(cx.listener(|this, _, _, cx| {
                                         if let Some(ed) = this.editor.as_mut() {
                                             ed.method = TypeMethod::Keys;
                                         }
                                         cx.notify();
-                                    },
-                                )),
+                                    })),
                             )
                             .child(
-                                choice(
-                                    Button::new("m-paste").small(),
-                                    method == TypeMethod::Paste,
-                                    p,
-                                    cx,
-                                )
-                                .label("Paste it (works with emoji)")
-                                .on_click(cx.listener(
-                                    |this, _, _, cx| {
+                                choice(Button::new("m-paste"), method == TypeMethod::Paste, p, cx)
+                                    .label("Paste it (works with emoji)")
+                                    .on_click(cx.listener(|this, _, _, cx| {
                                         if let Some(ed) = this.editor.as_mut() {
                                             ed.method = TypeMethod::Paste;
                                         }
                                         cx.notify();
-                                    },
-                                )),
+                                    })),
                             ),
                     )
                     .into_any_element()
@@ -746,23 +729,23 @@ impl SettingsApp {
                 v_flex()
                     .gap_2()
                     .child(label("Make the current window", p))
-                    .child(div().grid().grid_cols(4).gap(px(6.)).children(
+                    .child(div().grid().grid_cols(4).gap(sz(6.)).children(
                         WindowOp::ALL.iter().map(|op| {
                             let op = *op;
                             let on = cur == op;
                             v_flex()
                                 .id(SharedString::from(format!("op-{op:?}")))
                                 .items_center()
-                                .gap(px(5.))
-                                .py(px(8.))
-                                .px(px(4.))
-                                .rounded(px(6.))
+                                .gap(sz(5.))
+                                .py(sz(8.))
+                                .px(sz(4.))
+                                .rounded(sz(6.))
                                 .border_1()
                                 .border_color(if on { p.accent } else { p.line })
                                 .when(on, |d| d.bg(p.sel))
                                 .hover(|s| s.bg(p.hover))
                                 .cursor_pointer()
-                                .text_size(px(11.))
+                                .text_size(ts(11.))
                                 .text_color(if on { p.text } else { p.muted })
                                 .child(screen(op, custom.as_ref(), p, on))
                                 .child(op.short())
@@ -788,7 +771,7 @@ impl SettingsApp {
                 v_flex()
                     .gap_2()
                     .child(label("Command", p))
-                    .child(Input::new(&ed.command).small())
+                    .child(Input::new(&ed.command))
                     .child(
                         Checkbox::new("hidden")
                             .label("Run without a window")
@@ -814,7 +797,7 @@ impl SettingsApp {
                             .children(MediaOp::ALL.iter().map(|m| {
                                 let m = *m;
                                 choice(
-                                    Button::new(SharedString::from(format!("media-{m:?}"))).small(),
+                                    Button::new(SharedString::from(format!("media-{m:?}"))),
                                     cur == m,
                                     p,
                                     cx,
@@ -833,7 +816,7 @@ impl SettingsApp {
                     .into_any_element()
             }
             ActionKind::Desktop => div()
-                .text_size(px(12.))
+                .text_size(ts(12.))
                 .text_color(p.faint)
                 .child("Hides every window, and brings them back on the next press. Same as Win+D.")
                 .into_any_element(),
@@ -846,9 +829,9 @@ impl SettingsApp {
                 v_flex()
                     .gap_1()
                     .child(label("Description", p))
-                    .child(Input::new(&ed.name).small()),
+                    .child(Input::new(&ed.name)),
             )
-            .child(div().h(px(1.)).bg(p.line))
+            .child(div().h(sz(1.)).bg(p.line))
             .child(
                 v_flex()
                     .gap_2()
@@ -867,33 +850,35 @@ impl SettingsApp {
                                     .gap_2()
                                     .child(
                                         div()
-                                            .text_size(px(12.))
+                                            .text_size(ts(12.))
                                             .text_color(p.muted)
                                             .child("along with"),
                                     )
-                                    .child(div().w(px(130.)).child(
-                                        Select::new(&ed.key_select).small().placeholder("Key"),
-                                    )),
+                                    .child(
+                                        div()
+                                            .w(sz(130.))
+                                            .child(Select::new(&ed.key_select).placeholder("Key")),
+                                    ),
                             ),
                     )
                     .child(
                         h_flex()
                             .items_start()
-                            .gap(px(6.))
-                            .text_size(px(12.))
+                            .gap(sz(6.))
+                            .text_size(ts(12.))
                             .text_color(vcolor)
                             .when(verdict.level() == Level::Ok, |d| {
                                 d.child(
                                     gpui_component::Icon::new(IconName::Check)
                                         .xsmall()
-                                        .mt(px(3.)),
+                                        .mt(sz(3.)),
                                 )
                             })
                             .when(matches!(verdict.level(), Level::Warn | Level::Bad), |d| {
                                 d.child(
                                     gpui_component::Icon::new(IconName::TriangleAlert)
                                         .xsmall()
-                                        .mt(px(3.)),
+                                        .mt(sz(3.)),
                                 )
                             })
                             .child(div().flex_1().min_w_0().child(verdict.message())),
@@ -903,16 +888,16 @@ impl SettingsApp {
                 v_flex()
                     .gap_1()
                     .child(label("I want rKey to", p))
-                    .child(Select::new(&ed.kind_select).small()),
+                    .child(Select::new(&ed.kind_select)),
             )
             .child(fields)
-            .child(div().h(px(1.)).bg(p.line))
+            .child(div().h(sz(1.)).bg(p.line))
             .child(
                 h_flex()
                     .id("advanced-toggle")
                     .gap_1()
                     .cursor_pointer()
-                    .text_size(px(12.))
+                    .text_size(ts(12.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.muted)
                     .hover(|s| s.text_color(p.text))
@@ -947,7 +932,7 @@ impl SettingsApp {
                         h_flex()
                             .gap_2()
                             .p_3()
-                            .rounded(px(8.))
+                            .rounded(sz(8.))
                             .bg(p.bad.opacity(0.08))
                             .border_1()
                             .border_color(p.bad.opacity(0.35))
@@ -956,36 +941,28 @@ impl SettingsApp {
                                     .flex_1()
                                     .child(format!("Remove {name}? You can undo this.")),
                             )
-                            .child(
-                                Button::new("keep")
-                                    .small()
-                                    .ghost()
-                                    .label("Keep it")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if let Some(ed) = this.editor.as_mut() {
-                                            ed.confirm_delete = false;
-                                        }
-                                        cx.notify();
-                                    })),
-                            )
-                            .child(
-                                Button::new("remove-yes")
-                                    .small()
-                                    .danger()
-                                    .label("Remove")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        let i = this
-                                            .editor
-                                            .as_ref()
-                                            .and_then(|e| e.original_id.clone())
-                                            .and_then(|id| {
-                                                this.cfg.hotkeys.iter().position(|h| h.id == id)
-                                            });
-                                        if let Some(i) = i {
-                                            this.remove(i, cx);
-                                        }
-                                    })),
-                            ),
+                            .child(Button::new("keep").ghost().label("Keep it").on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    if let Some(ed) = this.editor.as_mut() {
+                                        ed.confirm_delete = false;
+                                    }
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(Button::new("remove-yes").danger().label("Remove").on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    let i = this
+                                        .editor
+                                        .as_ref()
+                                        .and_then(|e| e.original_id.clone())
+                                        .and_then(|id| {
+                                            this.cfg.hotkeys.iter().position(|h| h.id == id)
+                                        });
+                                    if let Some(i) = i {
+                                        this.remove(i, cx);
+                                    }
+                                }),
+                            )),
                     )
                 },
             )
@@ -998,7 +975,7 @@ impl SettingsApp {
         v_flex()
             .gap_2()
             .p_3()
-            .rounded(px(8.))
+            .rounded(sz(8.))
             .bg(p.panel)
             .border_1()
             .border_color(p.line)
@@ -1009,16 +986,15 @@ impl SettingsApp {
                     .child(
                         div()
                             .font_family("Cascadia Mono")
-                            .text_size(px(12.))
+                            .text_size(ts(12.))
                             .child(format!("{}, {} at {} × {} px", c.x, c.y, c.w, c.h)),
                     )
                     .into_any_element(),
-                None => div().text_size(px(12.)).text_color(p.faint).child("No position captured yet.").into_any_element(),
+                None => div().text_size(ts(12.)).text_color(p.faint).child("No position captured yet.").into_any_element(),
             })
             .child(
                 h_flex().child(
                     Button::new("capture")
-                        .small()
                         .outline()
                         .loading(capturing)
                         .label(if capturing {
@@ -1034,7 +1010,7 @@ impl SettingsApp {
             )
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(ts(12.))
                     .text_color(p.faint)
                     .child("Click Capture, then click the window you want. rKey records where it is and how big it is, and adjusts for each monitor's scaling."),
             )
@@ -1048,23 +1024,23 @@ impl SettingsApp {
         v_flex()
             .gap_3()
             .when(launch, |d| {
-                d.child(v_flex().gap_1().child(label("Parameters", p)).child(Input::new(&ed.args).small()))
-                    .child(v_flex().gap_1().child(label("Start in this folder", p)).child(Input::new(&ed.start_in).small()))
+                d.child(v_flex().gap_1().child(label("Parameters", p)).child(Input::new(&ed.args)))
+                    .child(v_flex().gap_1().child(label("Start in this folder", p)).child(Input::new(&ed.start_in)))
                     .child(
                         v_flex().gap_1().child(label("Display the window", p)).child(
                             h_flex()
                                 .gap_1()
-                                .child(choice(Button::new("sh-n").small(), show == Show::Normal, p, cx).label("Normal").on_click(pick(cx, |e| e.show = Show::Normal)))
-                                .child(choice(Button::new("sh-min").small(), show == Show::Minimized, p, cx).label("Minimized").on_click(pick(cx, |e| e.show = Show::Minimized)))
-                                .child(choice(Button::new("sh-max").small(), show == Show::Maximized, p, cx).label("Maximized").on_click(pick(cx, |e| e.show = Show::Maximized))),
+                                .child(choice(Button::new("sh-n"), show == Show::Normal, p, cx).label("Normal").on_click(pick(cx, |e| e.show = Show::Normal)))
+                                .child(choice(Button::new("sh-min"), show == Show::Minimized, p, cx).label("Minimized").on_click(pick(cx, |e| e.show = Show::Minimized)))
+                                .child(choice(Button::new("sh-max"), show == Show::Maximized, p, cx).label("Maximized").on_click(pick(cx, |e| e.show = Show::Maximized))),
                         ),
                     )
                     .child(
                         v_flex().gap_1().child(label("If it's already open", p)).child(
                             h_flex()
                                 .gap_1()
-                                .child(choice(Button::new("ir-s").small(), ir == IfRunning::Switch, p, cx).label("Switch to it").on_click(pick(cx, |e| e.if_running = IfRunning::Switch)))
-                                .child(choice(Button::new("ir-n").small(), ir == IfRunning::New, p, cx).label("Open another").on_click(pick(cx, |e| e.if_running = IfRunning::New))),
+                                .child(choice(Button::new("ir-s"), ir == IfRunning::Switch, p, cx).label("Switch to it").on_click(pick(cx, |e| e.if_running = IfRunning::Switch)))
+                                .child(choice(Button::new("ir-n"), ir == IfRunning::New, p, cx).label("Open another").on_click(pick(cx, |e| e.if_running = IfRunning::New))),
                         ),
                     )
                     .child(
@@ -1075,21 +1051,21 @@ impl SettingsApp {
                                 div()
                                     .grid()
                                     .grid_cols(3)
-                                    .gap(px(6.))
+                                    .gap(sz(6.))
                                     .children(std::iter::once(None).chain(WindowOp::PLACES.iter().map(|o| Some(*o))).map(|o| {
                                         let on = place == o;
                                         v_flex()
                                             .id(SharedString::from(format!("pl-{o:?}")))
                                             .items_center()
-                                            .gap(px(5.))
-                                            .py(px(8.))
-                                            .rounded(px(6.))
+                                            .gap(sz(5.))
+                                            .py(sz(8.))
+                                            .rounded(sz(6.))
                                             .border_1()
                                             .border_color(if on { p.accent } else { p.line })
                                             .when(on, |d| d.bg(p.sel))
                                             .hover(|s| s.bg(p.hover))
                                             .cursor_pointer()
-                                            .text_size(px(11.))
+                                            .text_size(ts(11.))
                                             .text_color(if on { p.text } else { p.muted })
                                             .child(screen(o.unwrap_or(WindowOp::Custom), if o.is_none() { None } else { custom.as_ref() }, p, on))
                                             .child(match o {
@@ -1119,8 +1095,8 @@ impl SettingsApp {
                 v_flex()
                     .gap_1()
                     .child(label("Only in this app", p))
-                    .child(Input::new(&ed.only_in).small())
-                    .child(div().text_size(px(12.)).text_color(p.faint).child(
+                    .child(Input::new(&ed.only_in))
+                    .child(div().text_size(ts(12.)).text_color(p.faint).child(
                         "Leave empty to use it everywhere. Elsewhere, the keys do what they normally do.",
                     )),
             )
@@ -1133,32 +1109,35 @@ impl SettingsApp {
         h_flex()
             .gap_2()
             .when(existing.is_some(), |d| {
-                d.child(Button::new("remove").small().ghost().icon(own_icon("trash")).label("Remove").on_click(cx.listener(
-                    |this, _, _, cx| {
-                        if let Some(ed) = this.editor.as_mut() {
-                            ed.confirm_delete = true;
-                        }
-                        cx.notify();
-                    },
-                )))
-            })
-            .child(div().flex_1())
-            .when_some(existing, |d, id| {
                 d.child(
-                    Button::new("try")
-                        .small()
+                    Button::new("remove")
                         .ghost()
-                        .icon(own_icon("play"))
-                        .label("Try it")
-                        .tooltip("Runs the saved version now")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if !win::send_to_daemon(&format!("run:{id}")) {
-                                this.show_toast("rKey isn't running, so nothing ran. Start it from the pill at the top.", None, cx);
+                        .icon(own_icon("trash"))
+                        .label("Remove")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            let i = this
+                                .editor
+                                .as_ref()
+                                .and_then(|e| e.original_id.clone())
+                                .and_then(|id| this.cfg.hotkeys.iter().position(|h| h.id == id));
+                            if let Some(i) = i {
+                                this.ask_remove(i, window, cx);
                             }
                         })),
                 )
             })
-            .child(Button::new("cancel").small().outline().label("Cancel").on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))))
-            .child(Button::new("save").small().primary().label("Save").tooltip("Save (Ctrl+S)").on_click(cx.listener(|this, _, window, cx| this.save_editor(window, cx))))
+            .child(
+                Button::new("cancel")
+                    .outline()
+                    .label("Cancel")
+                    .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
+            )
+            .child(
+                Button::new("save")
+                    .primary()
+                    .label("Save")
+                    .tooltip("Save (Ctrl+S)")
+                    .on_click(cx.listener(|this, _, window, cx| this.save_editor(window, cx))),
+            )
     }
 }

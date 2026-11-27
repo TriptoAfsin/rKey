@@ -15,8 +15,9 @@ mod win;
 #[cfg(windows)]
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.is_empty() {
-        win::daemon::run();
+    if args.is_empty() || args == ["--supervised"] {
+        // --supervised: the rKey service started this copy (win/service.rs).
+        win::daemon::run(!args.is_empty());
     } else {
         std::process::exit(cli::run(&args));
     }

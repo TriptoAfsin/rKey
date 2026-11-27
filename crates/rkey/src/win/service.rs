@@ -36,7 +36,7 @@ use windows_sys::Win32::System::Services::{
 };
 use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateEventW, CreateProcessAsUserW,
-    PROCESS_INFORMATION, STARTUPINFOW, SetEvent, WaitForSingleObject,
+    PROCESS_INFORMATION, STARTUPINFOW, SetEvent,
 };
 
 use super::{process, wide};
@@ -50,6 +50,8 @@ const CHECK_EVERY_MS: u32 = 30_000;
 static STATUS: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
 static STOP: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
 static ELEVATED: AtomicBool = AtomicBool::new(false);
+/// Set when someone signs in, so the loop checks at once.
+static WAKE: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
 
 fn exe() -> String {
     std::env::current_exe()
@@ -243,25 +245,75 @@ fn set_state(state: u32, accept: u32) {
     unsafe { SetServiceStatus(h, &st) };
 }
 
-fn daemon_running_in(session: u32) -> bool {
-    process::pids_for_exe(&exe()).into_iter().any(|pid| {
+/// Appends a line to C:\ProgramData\rKey\service.log (kept under 256 KB), so
+/// a service that can't start rKey says why.
+fn slog(msg: &str) {
+    use std::io::Write;
+    let dir = std::env::var_os("ProgramData")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\ProgramData"))
+        .join("rKey");
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("service.log");
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 256 * 1024) {
+        let _ = std::fs::remove_file(&path);
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    {
+        let t = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let _ = writeln!(f, "[{t}] {msg}");
+    }
+}
+
+fn last_error() -> u32 {
+    // SAFETY: reads this thread's last error.
+    unsafe { GetLastError() }
+}
+
+/// The rkey.exe already running in `session`, if any.
+fn daemon_in(session: u32) -> Option<u32> {
+    process::pids_for_exe(&exe()).into_iter().find(|&pid| {
         let mut s = u32::MAX;
         // SAFETY: s is a valid out pointer.
         unsafe { ProcessIdToSessionId(pid, &mut s) != 0 && s == session }
     })
 }
 
-/// Starts `rkey.exe` (the daemon) in a signed-in user's session, as that user.
-fn launch_in(session: u32) {
-    if session == 0 || session == u32::MAX || daemon_running_in(session) {
-        return;
+/// A handle to wait on a running process (closed by the caller).
+fn wait_handle(pid: u32) -> HANDLE {
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE};
+    // SAFETY: plain call; null on failure.
+    unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) }
+}
+
+/// Makes sure rkey.exe runs in `session`, starting it as the signed-in user
+/// if it doesn't. Returns a handle to wait on it, or null.
+fn ensure_in(session: u32) -> HANDLE {
+    if session == 0 || session == u32::MAX {
+        return std::ptr::null_mut();
     }
-    // SAFETY: tokens, the environment block and process handles are all
-    // released below; strings outlive the calls.
+    if let Some(pid) = daemon_in(session) {
+        return wait_handle(pid);
+    }
+    // SAFETY: tokens, the environment block and the thread handle are released
+    // below; the process handle is returned to wait on; strings outlive the calls.
     unsafe {
         let mut token: HANDLE = std::ptr::null_mut();
         if WTSQueryUserToken(session, &mut token) == 0 {
-            return; // nobody signed in to that session
+            let e = last_error();
+            if e != 1008 {
+                // 1008: nobody is signed in to that session yet.
+                slog(&format!(
+                    "session {session}: WTSQueryUserToken failed, error {e}"
+                ));
+            }
+            return std::ptr::null_mut();
         }
         let mut use_token = token;
         let mut linked: TOKEN_LINKED_TOKEN = std::mem::zeroed();
@@ -277,20 +329,30 @@ fn launch_in(session: u32) {
                 && !linked.LinkedToken.is_null()
             {
                 use_token = linked.LinkedToken;
+            } else {
+                slog(&format!(
+                    "session {session}: no admin token (error {}), starting rKey without admin rights",
+                    last_error()
+                ));
             }
         }
         let mut env = std::ptr::null_mut();
-        CreateEnvironmentBlock(&mut env, use_token, 0);
+        if CreateEnvironmentBlock(&mut env, use_token, 0) == 0 {
+            slog(&format!(
+                "session {session}: CreateEnvironmentBlock failed, error {}",
+                last_error()
+            ));
+        }
         let app = wide(exe());
-        let mut cmd = wide(format!("\"{}\"", exe()));
+        // --supervised: rkey.exe knows the service started it (tray menu).
+        let mut cmd = wide(format!("\"{}\" --supervised", exe()));
         let mut desktop = wide("winsta0\\default");
         let mut si: STARTUPINFOW = std::mem::zeroed();
         si.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
         si.lpDesktop = desktop.as_mut_ptr();
         let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
-        let dir = super::exe_dir();
-        let dir_w = wide(&dir);
-        if CreateProcessAsUserW(
+        let dir_w = wide(super::exe_dir());
+        let ok = CreateProcessAsUserW(
             use_token,
             app.as_ptr(),
             cmd.as_mut_ptr(),
@@ -302,11 +364,21 @@ fn launch_in(session: u32) {
             dir_w.as_ptr(),
             &si,
             &mut pi,
-        ) != 0
-        {
+        ) != 0;
+        let result = if ok {
             CloseHandle(pi.hThread);
-            CloseHandle(pi.hProcess);
-        }
+            slog(&format!(
+                "session {session}: started rkey.exe (pid {})",
+                pi.dwProcessId
+            ));
+            pi.hProcess
+        } else {
+            slog(&format!(
+                "session {session}: CreateProcessAsUserW failed, error {}",
+                last_error()
+            ));
+            std::ptr::null_mut()
+        };
         if !env.is_null() {
             DestroyEnvironmentBlock(env);
         }
@@ -314,6 +386,7 @@ fn launch_in(session: u32) {
             CloseHandle(linked.LinkedToken);
         }
         CloseHandle(token);
+        result
     }
 }
 
@@ -338,11 +411,12 @@ unsafe extern "system" fn handler(
                 // SAFETY: for SESSIONCHANGE, data points at a WTSSESSION_NOTIFICATION
                 // (cbSize then dwSessionId).
                 let session = unsafe { *(data as *const u32).add(1) };
-                // Give the new desktop a moment to come up.
-                std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_secs(3));
-                    launch_in(session);
-                });
+                slog(&format!("session {session}: signed in"));
+                let wake = WAKE.load(Ordering::SeqCst);
+                if !wake.is_null() {
+                    // SAFETY: the event lives until the service ends.
+                    unsafe { SetEvent(wake) };
+                }
             }
             0
         }
@@ -373,14 +447,61 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut windows_sys::core
             usize::MAX,
         )
     };
+    // SAFETY: an auto-reset event the session handler sets.
+    let wake = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
+    WAKE.store(wake, Ordering::SeqCst);
+    slog(&format!(
+        "service started{}",
+        if ELEVATED.load(Ordering::SeqCst) {
+            " (admin rights)"
+        } else {
+            ""
+        }
+    ));
+    // Watch the rkey.exe it started (or found): when it exits, for any reason,
+    // start it again within a second. Every 30 s, check anyway (sign-ins,
+    // switched users).
+    let mut child: HANDLE = std::ptr::null_mut();
     loop {
-        // SAFETY: plain query.
-        launch_in(unsafe { WTSGetActiveConsoleSessionId() });
-        // SAFETY: waits on the stop event created above.
-        if unsafe { WaitForSingleObject(stop, CHECK_EVERY_MS) } == WAIT_OBJECT_0 {
+        if child.is_null() {
+            // SAFETY: plain query.
+            child = ensure_in(unsafe { WTSGetActiveConsoleSessionId() });
+        }
+        let handles = [stop, wake, child];
+        let n = if child.is_null() { 2 } else { 3 };
+        // SAFETY: the handles are valid; n says how many to wait on.
+        let r = unsafe {
+            windows_sys::Win32::System::Threading::WaitForMultipleObjects(
+                n,
+                handles.as_ptr(),
+                0,
+                CHECK_EVERY_MS,
+            )
+        };
+        if r == WAIT_OBJECT_0 {
             break;
         }
+        if r == WAIT_OBJECT_0 + 2 {
+            slog("rkey.exe stopped; starting it again");
+            // SAFETY: the process handle from ensure_in.
+            unsafe { CloseHandle(child) };
+            child = std::ptr::null_mut();
+            std::thread::sleep(std::time::Duration::from_millis(800));
+        } else if r == WAIT_OBJECT_0 + 1 {
+            // Someone signed in: give the new desktop a moment.
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            if !child.is_null() {
+                // SAFETY: as above.
+                unsafe { CloseHandle(child) };
+                child = std::ptr::null_mut();
+            }
+        }
     }
+    if !child.is_null() {
+        // SAFETY: as above.
+        unsafe { CloseHandle(child) };
+    }
+    slog("service stopped");
     set_state(SERVICE_STOPPED, 0);
 }
 

@@ -48,6 +48,8 @@ The hotkeys always run in the user's session, in `rkey.exe`: Windows only delive
 3. **As a Windows service:** the `rKey` service (`win/service.rs`, LocalSystem, automatic start, restarts itself on failure) is a supervisor. When someone signs in it starts `rkey.exe` in their session with `WTSQueryUserToken` + `CreateProcessAsUserW`, and every 30 seconds it starts it again if it has stopped.
 4. **As a Windows service, with admin rights:** the same, starting `rkey.exe` with the user's linked admin token.
 
+The service starts `rkey.exe --supervised` and waits on its process handle, so it starts it again within a second whenever it exits; the tray then offers *Restart rKey* instead of *Exit*. It logs to `C:\ProgramData\rKey\service.log`.
+
 Changing between them needs admin rights whenever a task or the service is involved; `startup::set` does all of it in one elevated `rkey.exe startup apply <mode>`, so Windows asks at most once. CLI: `rkey startup enable [--elevated] [--service]`, `rkey startup disable`, `rkey startup status --json`. Windows starts the service as `rkey.exe service run [--elevated]`.
 
 ## End-to-end tests

@@ -624,7 +624,19 @@ fn d4_toggle_remove_undo(i: &mut Instance) -> R {
         !i.read_config().contains("enabled = false"),
         "toggling back didn't save",
     )?;
-    i.ui(json!({"cmd": "remove", "id": "left"}))?;
+    // Remove asks first: Keep it leaves the hotkey alone.
+    i.ui(json!({"cmd": "ask_remove", "id": "left"}))?;
+    check(
+        ui_state(i)?["confirm_remove"] == "left",
+        "remove didn't ask first",
+    )?;
+    i.ui(json!({"cmd": "cancel"}))?;
+    check(
+        i.read_config().contains("id = \"left\"") && ui_state(i)?["confirm_remove"].is_null(),
+        "Keep it removed the hotkey or left the dialog open",
+    )?;
+    i.ui(json!({"cmd": "ask_remove", "id": "left"}))?;
+    i.ui(json!({"cmd": "confirm_remove"}))?;
     check(
         !i.read_config().contains("id = \"left\""),
         "remove didn't save",

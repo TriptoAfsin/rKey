@@ -163,7 +163,7 @@ fn handle(
         }
         "save" => {
             app.save_editor(window, cx);
-            ok(json!({"editor_open": app.editor.is_some()}))
+            ok(json!({"editor_open": app.dialog_open() && app.editor.is_some()}))
         }
         "cancel" | "close" => {
             app.close_overlay(window, cx);
@@ -193,6 +193,23 @@ fn handle(
             }
             None => err("no such hotkey"),
         },
+        // Remove as a person does: ask first, then confirm.
+        "ask_remove" => match app
+            .cfg
+            .hotkeys
+            .iter()
+            .position(|h| h.id == str_arg(req, "id"))
+        {
+            Some(i) => {
+                app.ask_remove(i, window, cx);
+                ok(json!({}))
+            }
+            None => err("no such hotkey"),
+        },
+        "confirm_remove" => {
+            app.confirm_remove_now(window, cx);
+            ok(json!({}))
+        }
         "undo" => {
             app.e2e_undo(cx);
             ok(json!({}))
@@ -208,7 +225,7 @@ fn handle(
                 _ => ThemeMode::System,
             };
             app.cfg.settings.theme = mode;
-            crate::theme::apply(mode, window, cx);
+            crate::theme::apply(&app.cfg.settings, window, cx);
             app.save(cx);
             ok(json!({}))
         }

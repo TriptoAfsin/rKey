@@ -43,6 +43,9 @@ fn main() {
             let save_dir = dir.clone();
             window.on_window_should_close(cx, move |window, _| {
                 bounds::save(&save_dir, window.window_bounds());
+                // The daemon says rKey is still running, in the tray (if the
+                // user wants that notice and the daemon is up).
+                win::send_to_daemon("window-closed");
                 true
             });
             let view = cx.new(|cx| app::SettingsApp::new(dir.clone(), window, cx));

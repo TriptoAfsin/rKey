@@ -4,20 +4,31 @@ All notable changes to rKey. The format follows [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-11-27
+
 ### Added
 
 - Microsoft Store package (MSIX): a startup task Windows manages, the `rkey` command in terminals, and tiles in every size. Built by the release workflow as an artifact for Partner Center.
 - Motion: dialogs ease in, toasts slide up, the list and keyboard views cross-fade, all off when Settings > Animations or Windows' Animation effects is off.
 - End-to-end tests (`crates/rkey-e2e`) for the daemon, the command line, the window and the Store package, in an isolated instance beside a real rKey.
+- Every dialog animates out as well as in.
+- Removing a hotkey asks first, in a small dialog (toolbar, Delete key and the editor's Remove).
+- Settings > Appearance: accent colour (Windows' own or seven presets), interface size (90 to 125 %) and text size.
+- Settings > About: version, where this copy came from, and links to the project, release notes, issues, privacy policy and licence.
+- Closing the window shows a notification that rKey is still running in the tray (can be turned off in Settings).
 
 ### Changed
 
 - Options (typing method, window display, if already open, media, mode, keyboard layers) show which one is chosen clearly.
 - The Description box shows the hotkey's own name as its placeholder.
+- Bigger buttons, inputs and switches throughout.
+- Started by the rKey service, the tray menu offers *Restart rKey* instead of *Exit*, and says the service started it.
 
 ### Fixed
 
 - The window's position is saved as soon as a move or resize settles, so it survives however the window ends.
+- With *As a Windows service*, the service now watches rkey.exe and starts it again within a second if it exits for any reason, so hotkeys keep working. It logs what it does to `C:\ProgramData\rKey\service.log`.
+- A config file with a mistake no longer spills its error over the status bar: the first line shows, the rest on hover.
 
 ## [0.1.1] - 2026-11-27
 

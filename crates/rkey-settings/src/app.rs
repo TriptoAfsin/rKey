@@ -11,7 +11,7 @@ use gpui::{
     Animation, AnimationExt, AnyElement, App, ClickEvent, Context, Div, Entity, FocusHandle,
     Focusable, FontWeight, Hsla, InteractiveElement, IntoElement, KeyBinding, ParentElement,
     Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, actions, div,
-    img, px, relative, svg,
+    img, relative, svg,
 };
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState};
@@ -19,7 +19,7 @@ use gpui_component::switch::Switch;
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{Disableable, Icon, IconName, Selectable, Sizable, TitleBar, h_flex, v_flex};
 use rkey_core::builtin::builtins;
-use rkey_core::config::{Config, Hotkey, ThemeMode};
+use rkey_core::config::{Config, Hotkey, TextSize, ThemeMode};
 use rkey_core::conflict::{self, Level, Verdict};
 use rkey_core::keys::{Chord, Mods, key_from_name};
 use rkey_core::paths::{self, CONFIG_FILE, STATUS_FILE};
@@ -27,6 +27,7 @@ use rkey_core::status::{DaemonStatus, RegState};
 
 use crate::editor::Editor;
 use crate::theme::{self, Palette};
+use crate::theme::{sz, ts};
 use crate::win;
 
 actions!(
@@ -106,6 +107,10 @@ pub struct SettingsApp {
     overlay_seq: u64,
     /// Bumped on every move or resize; the position is saved once it settles.
     bounds_seq: u64,
+    /// A dialog is playing its closing animation.
+    closing: bool,
+    /// The remove confirmation is open for this hotkey.
+    confirm_remove: Option<usize>,
     focus: FocusHandle,
     list_focus: FocusHandle,
     pub overlay_focus: FocusHandle,
@@ -125,7 +130,7 @@ fn read_config(dir: &std::path::Path) -> (Config, Option<String>) {
 impl SettingsApp {
     pub fn new(dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (cfg, load_error) = read_config(&dir);
-        theme::apply(cfg.settings.theme, window, cx);
+        theme::apply(&cfg.settings, window, cx);
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let mut subs = vec![
             cx.subscribe(&search, |this: &mut Self, s, e: &InputEvent, cx| {
@@ -141,7 +146,7 @@ impl SettingsApp {
         subs.push(
             cx.observe_window_appearance(window, |this: &mut Self, window, cx| {
                 if this.cfg.settings.theme == ThemeMode::System {
-                    theme::apply(ThemeMode::System, window, cx);
+                    theme::apply(&this.cfg.settings, window, cx);
                 }
             }),
         );
@@ -193,6 +198,8 @@ impl SettingsApp {
             toast_seq: 0,
             overlay_seq: 0,
             bounds_seq: 0,
+            closing: false,
+            confirm_remove: None,
             focus: cx.focus_handle(),
             list_focus: cx.focus_handle(),
             overlay_focus: cx.focus_handle(),
@@ -492,6 +499,8 @@ impl SettingsApp {
             self.selected = Some(h.id.clone());
         }
         self.settings_open = false;
+        self.confirm_remove = None;
+        self.closing = false;
         self.overlay_seq += 1;
         self.editor = Some(Editor::new(h.as_ref(), preset, window, cx));
         if let Some(e) = &self.editor {
@@ -505,9 +514,59 @@ impl SettingsApp {
     }
 
     pub fn close_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.list_focus);
+        if self.closing
+            || (self.editor.is_none() && !self.settings_open && self.confirm_remove.is_none())
+        {
+            return;
+        }
+        // Play the closing animation, then remove the dialog. Opening another
+        // dialog meanwhile bumps overlay_seq, which cancels this.
+        self.closing = true;
+        let seq = self.overlay_seq;
+        let wait = self.motion(170);
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.closing && this.overlay_seq == seq {
+                    this.editor = None;
+                    this.settings_open = false;
+                    this.confirm_remove = None;
+                    this.closing = false;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Whether a dialog is open (and not on its way out). Read by the e2e channel.
+    #[cfg_attr(not(feature = "e2e"), allow(dead_code))]
+    pub fn dialog_open(&self) -> bool {
+        !self.closing
+            && (self.editor.is_some() || self.settings_open || self.confirm_remove.is_some())
+    }
+
+    /// The confirmation's Remove button: removes the hotkey and closes.
+    pub fn confirm_remove_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(i) = self.confirm_remove.filter(|_| !self.closing) {
+            self.remove(i, cx);
+            self.close_overlay(window, cx);
+        }
+    }
+
+    /// Asks before removing a hotkey, in its own small dialog.
+    pub fn ask_remove(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if i >= self.cfg.hotkeys.len() {
+            return;
+        }
         self.editor = None;
         self.settings_open = false;
-        window.focus(&self.list_focus);
+        self.closing = false;
+        self.confirm_remove = Some(i);
+        self.overlay_seq += 1;
+        window.focus(&self.overlay_focus);
         cx.notify();
     }
 
@@ -564,15 +623,15 @@ pub fn keycap(label: AnyElement, p: &Palette, dim: bool) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .min_w(px(24.))
-        .h(px(22.))
-        .px(px(6.))
-        .rounded(px(5.))
+        .min_w(sz(24.))
+        .h(sz(22.))
+        .px(sz(6.))
+        .rounded(sz(5.))
         .border_1()
         .border_b_2()
         .border_color(if dim { p.keycap_line } else { p.keycap_edge })
         .when(!dim, |d| d.bg(p.keycap))
-        .text_size(px(12.))
+        .text_size(ts(12.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(if dim { p.faint } else { p.text })
         .child(label)
@@ -580,12 +639,12 @@ pub fn keycap(label: AnyElement, p: &Palette, dim: bool) -> Div {
 
 pub fn keycaps(chord: &Chord, p: &Palette, dim: bool) -> Div {
     h_flex()
-        .gap(px(4.))
+        .gap(sz(4.))
         .children(chord.parts().into_iter().map(|part| {
             let label: AnyElement = match part {
                 "Win" => svg()
                     .path("icons/rkey-win.svg")
-                    .size(px(11.))
+                    .size(sz(11.))
                     .text_color(if dim { p.faint } else { p.text })
                     .into_any_element(),
                 "Left" => "←".into_any_element(),
@@ -666,24 +725,24 @@ impl SettingsApp {
                 .child(
                     h_flex()
                         .gap_2()
-                        .child(img("images/rkey.svg").size(px(16.)))
+                        .child(img("images/rkey.svg").size(sz(16.)))
                         .child(div().font_weight(FontWeight::SEMIBOLD).child("rKey")),
                 )
                 .child(
                     h_flex()
                         .id("daemon-pill")
-                        .gap(px(6.))
-                        .px(px(10.))
-                        .py(px(2.))
+                        .gap(sz(6.))
+                        .px(sz(10.))
+                        .py(sz(2.))
                         .rounded_full()
                         .border_1()
                         .border_color(p.line)
                         .bg(p.raised)
-                        .text_size(px(12.))
+                        .text_size(ts(12.))
                         .text_color(p.muted)
                         .cursor_pointer()
                         .hover(|s| s.text_color(p.text))
-                        .child(div().size(px(7.)).rounded_full().bg(dot))
+                        .child(div().size(sz(7.)).rounded_full().bg(dot))
                         .child(label)
                         .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -710,7 +769,6 @@ impl SettingsApp {
             .child(
                 Button::new("new")
                     .primary()
-                    .small()
                     .icon(IconName::Plus)
                     .label("New hotkey")
                     .tooltip("New hotkey (Ctrl+N)")
@@ -721,7 +779,6 @@ impl SettingsApp {
             .child(
                 Button::new("edit")
                     .ghost()
-                    .small()
                     .icon(own_icon("edit"))
                     .tooltip("Edit (Enter)")
                     .disabled(!has_sel)
@@ -735,36 +792,32 @@ impl SettingsApp {
             .child(
                 Button::new("remove")
                     .ghost()
-                    .small()
                     .icon(own_icon("trash"))
                     .tooltip("Remove (Delete)")
                     .disabled(!has_sel)
-                    .on_click(cx.listener(|this, _, _, cx| {
+                    .on_click(cx.listener(|this, _, window, cx| {
                         if let Some(i) = this.selected_index() {
-                            this.remove(i, cx);
+                            this.ask_remove(i, window, cx);
                         }
                     })),
             )
             .child(div().flex_1())
             .child(
-                div().w(px(220.)).child(
-                    Input::new(&self.search)
-                        .small()
-                        .prefix(Icon::new(IconName::Search).small()),
-                ),
+                div()
+                    .w(sz(220.))
+                    .child(Input::new(&self.search).prefix(Icon::new(IconName::Search).small())),
             )
             .child(
                 h_flex()
                     .ml_1()
-                    .p(px(2.))
-                    .gap(px(2.))
-                    .rounded(px(7.))
+                    .p(sz(2.))
+                    .gap(sz(2.))
+                    .rounded(sz(7.))
                     .border_1()
                     .border_color(p.line)
                     .child(
                         Button::new("view-list")
                             .ghost()
-                            .small()
                             .icon(own_icon("list"))
                             .tooltip("List")
                             .selected(self.view == ViewMode::List)
@@ -777,7 +830,6 @@ impl SettingsApp {
                     .child(
                         Button::new("view-keyboard")
                             .ghost()
-                            .small()
                             .icon(own_icon("keyboard"))
                             .tooltip("Keyboard: see what's free")
                             .selected(self.view == ViewMode::Keyboard)
@@ -790,12 +842,13 @@ impl SettingsApp {
             .child(
                 Button::new("settings")
                     .ghost()
-                    .small()
                     .icon(IconName::Settings)
                     .tooltip("Settings (Ctrl+,)")
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.editor = None;
                         this.settings_open = true;
+                        this.confirm_remove = None;
+                        this.closing = false;
                         this.overlay_seq += 1;
                         window.focus(&this.overlay_focus);
                         cx.notify();
@@ -806,22 +859,22 @@ impl SettingsApp {
     fn render_list(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let head = |s: &'static str| {
             div()
-                .text_size(px(12.))
+                .text_size(ts(12.))
                 .text_color(p.faint)
                 .font_weight(FontWeight::MEDIUM)
                 .child(s)
         };
         let header = h_flex()
-            .h(px(32.))
+            .h(sz(32.))
             .px_4()
             .gap_3()
             .border_b_1()
             .border_color(p.line)
-            .child(head("Hotkey").w(px(210.)).flex_none())
+            .child(head("Hotkey").w(sz(210.)).flex_none())
             .child(head("Name").w(relative(0.26)).flex_none())
-            .child(head("Action").w(px(150.)).flex_none())
+            .child(head("Action").w(sz(150.)).flex_none())
             .child(head("Target").flex_1())
-            .child(head("On").w(px(40.)).flex_none());
+            .child(head("On").w(sz(40.)).flex_none());
 
         let visible = self.visible();
         let rows = visible
@@ -858,7 +911,7 @@ impl SettingsApp {
                 .iter()
                 .map(|b| {
                     h_flex()
-                        .h(px(38.))
+                        .h(sz(38.))
                         .px_4()
                         .gap_3()
                         .border_b_1()
@@ -866,30 +919,30 @@ impl SettingsApp {
                         .text_color(p.faint)
                         .child(
                             h_flex()
-                                .w(px(210.))
+                                .w(sz(210.))
                                 .flex_none()
                                 .gap_2()
                                 .child(
                                     div()
-                                        .size(px(26.))
+                                        .size(sz(26.))
                                         .flex()
                                         .items_center()
                                         .justify_center()
                                         .child(
                                             svg()
                                                 .path("icons/rkey-win.svg")
-                                                .size(px(12.))
+                                                .size(sz(12.))
                                                 .text_color(p.faint),
                                         ),
                                 )
                                 .child(keycaps(&b.chord, p, true)),
                         )
                         .child(div().w(relative(0.26)).flex_none().truncate().child(b.name))
-                        .child(div().w(px(150.)).flex_none().child("Windows"))
+                        .child(div().w(sz(150.)).flex_none().child("Windows"))
                         .child(div().flex_1())
                         .child(
                             div()
-                                .w(px(40.))
+                                .w(sz(40.))
                                 .flex_none()
                                 .child(own_icon("lock").small().text_color(p.faint)),
                         )
@@ -909,9 +962,9 @@ impl SettingsApp {
                     this.open_editor(Some(i), None, window, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &RemoveSelected, _, cx| {
+            .on_action(cx.listener(|this, _: &RemoveSelected, window, cx| {
                 if let Some(i) = this.selected_index() {
-                    this.remove(i, cx);
+                    this.ask_remove(i, window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &ToggleSelected, _, cx| {
@@ -930,13 +983,13 @@ impl SettingsApp {
                 d.child(
                     h_flex()
                         .id("builtin-toggle")
-                        .h(px(34.))
+                        .h(sz(34.))
                         .px_4()
                         .gap_2()
                         .bg(p.panel)
                         .border_b_1()
                         .border_color(p.line)
-                        .text_size(px(12.))
+                        .text_size(ts(12.))
                         .text_color(p.faint)
                         .cursor_pointer()
                         .hover(|s| s.text_color(p.text))
@@ -996,7 +1049,7 @@ impl SettingsApp {
         let dim = !h.enabled;
         h_flex()
             .id(SharedString::from(format!("row-{}", h.id)))
-            .h(px(46.))
+            .h(sz(46.))
             .px_4()
             .gap_3()
             .border_b_1()
@@ -1014,17 +1067,17 @@ impl SettingsApp {
             }))
             .child(
                 h_flex()
-                    .w(px(210.))
+                    .w(sz(210.))
                     .flex_none()
                     .gap_2()
                     .child(
                         div()
-                            .size(px(26.))
+                            .size(sz(26.))
                             .flex()
                             .flex_none()
                             .items_center()
                             .justify_center()
-                            .rounded(px(6.))
+                            .rounded(sz(6.))
                             .bg(p.panel)
                             .border_1()
                             .border_color(p.line)
@@ -1050,8 +1103,8 @@ impl SettingsApp {
                             div()
                                 .id(SharedString::from(format!("warn-{}", h.id)))
                                 .flex_none()
-                                .p(px(2.))
-                                .rounded(px(4.))
+                                .p(sz(2.))
+                                .rounded(sz(4.))
                                 .hover(|s| s.bg(lvl.opacity(0.15)))
                                 .child(Icon::new(IconName::TriangleAlert).small().text_color(lvl))
                                 .tooltip(move |window, cx| {
@@ -1062,7 +1115,7 @@ impl SettingsApp {
             )
             .child(
                 div()
-                    .w(px(150.))
+                    .w(sz(150.))
                     .flex_none()
                     .truncate()
                     .text_color(if dim { p.faint } else { p.muted })
@@ -1074,14 +1127,13 @@ impl SettingsApp {
                     .min_w_0()
                     .truncate()
                     .text_color(p.faint)
-                    .when(mono, |d| d.font_family("Cascadia Mono").text_size(px(12.)))
+                    .when(mono, |d| d.font_family("Cascadia Mono").text_size(ts(12.)))
                     .child(target),
             )
             .child(
-                div().w(px(40.)).flex_none().child(
+                div().w(sz(40.)).flex_none().child(
                     Switch::new(SharedString::from(format!("on-{}", h.id)))
                         .checked(h.enabled)
-                        .small()
                         .on_click(cx.listener(move |this, _: &bool, _, cx| this.toggle(i, cx))),
                 ),
             )
@@ -1132,10 +1184,10 @@ impl SettingsApp {
                 .id(SharedString::from(format!("k-{name}")))
                 .flex_1()
                 .min_w_0()
-                .h(px(52.))
-                .p(px(6.))
+                .h(sz(52.))
+                .p(sz(6.))
                 .justify_between()
-                .rounded(px(7.))
+                .rounded(sz(7.))
                 .bg(bg)
                 .text_color(fg)
                 .border_1()
@@ -1145,15 +1197,15 @@ impl SettingsApp {
                 .hover(|s| s.opacity(0.88))
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(ts(12.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(legend),
                 )
                 .child(
                     div()
                         .w_full()
-                        .text_size(px(10.))
-                        .line_height(px(12.))
+                        .text_size(ts(10.))
+                        .line_height(sz(12.))
                         .truncate()
                         .child(sub),
                 )
@@ -1169,11 +1221,11 @@ impl SettingsApp {
             div()
                 .flex_grow()
                 .flex_basis(relative(0.))
-                .min_w(px(40. * grow))
-                .h(px(52.))
-                .p(px(6.))
-                .rounded(px(7.))
-                .text_size(px(12.))
+                .min_w(sz(40. * grow))
+                .h(sz(52.))
+                .p(sz(6.))
+                .rounded(sz(7.))
+                .text_size(ts(12.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .when(on, |d| d.bg(p.text).text_color(p.bg))
                 .when(!on, |d| {
@@ -1184,7 +1236,7 @@ impl SettingsApp {
         };
         let mut rows: Vec<AnyElement> = Vec::new();
         for (r, keys) in KB_ROWS.iter().enumerate() {
-            let mut row = h_flex().gap(px(6.));
+            let mut row = h_flex().gap(sz(6.));
             match r {
                 2 => row = row.child(modkey("Tab", 1.5)),
                 3 => row = row.child(modkey("Caps", 1.8)),
@@ -1198,16 +1250,16 @@ impl SettingsApp {
         }
         rows.push(
             h_flex()
-                .gap(px(6.))
+                .gap(sz(6.))
                 .child(modkey("Ctrl", 1.5))
                 .child(modkey("Win", 1.5))
                 .child(modkey("Alt", 1.5))
                 .child(
                     div()
                         .flex_grow()
-                        .min_w(px(220.))
-                        .h(px(52.))
-                        .rounded(px(7.))
+                        .min_w(sz(220.))
+                        .h(sz(52.))
+                        .rounded(sz(7.))
                         .border_1()
                         .border_color(p.keycap_line),
                 )
@@ -1225,11 +1277,11 @@ impl SettingsApp {
             .gap_3()
             .child(
                 h_flex()
-                    .gap(px(6.))
+                    .gap(sz(6.))
                     .flex_wrap()
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(ts(12.))
                             .text_color(p.faint)
                             .mr_1()
                             .child("Holding"),
@@ -1237,7 +1289,7 @@ impl SettingsApp {
                     .children(LAYERS.iter().map(|(label, m)| {
                         let m = *m;
                         choice(
-                            Button::new(SharedString::from(format!("layer-{label}"))).small(),
+                            Button::new(SharedString::from(format!("layer-{label}"))),
                             layer == m,
                             p,
                             cx,
@@ -1251,10 +1303,10 @@ impl SettingsApp {
             )
             .child(
                 v_flex()
-                    .gap(px(6.))
+                    .gap(sz(6.))
                     .p_3()
-                    .max_w(px(940.))
-                    .rounded(px(10.))
+                    .max_w(sz(940.))
+                    .rounded(sz(10.))
                     .bg(p.panel)
                     .border_1()
                     .border_color(p.line)
@@ -1263,7 +1315,7 @@ impl SettingsApp {
             .child(
                 h_flex()
                     .gap_4()
-                    .text_size(px(12.))
+                    .text_size(ts(12.))
                     .text_color(p.faint)
                     .child(legend(p.accent, "Yours: click to edit", p))
                     .child(legend(p.res, "Windows uses it: click to take it over", p))
@@ -1293,13 +1345,13 @@ impl SettingsApp {
             _ => "",
         };
         h_flex()
-            .h(px(28.))
+            .h(sz(28.))
             .px_3()
             .gap_4()
             .bg(p.panel)
             .border_t_1()
             .border_color(p.line)
-            .text_size(px(12.))
+            .text_size(ts(12.))
             .text_color(p.faint)
             .child(mem)
             .child(format!(
@@ -1308,7 +1360,19 @@ impl SettingsApp {
                 self.cfg.hotkeys.len()
             ))
             .when_some(self.load_error.clone(), |d, e| {
-                d.child(div().text_color(p.bad).truncate().child(e))
+                // TOML errors run over several lines: show the first, and all
+                // of it on hover.
+                let first: SharedString = e.lines().next().unwrap_or_default().to_string().into();
+                let full: SharedString = e.into();
+                d.child(
+                    div()
+                        .id("load-error")
+                        .min_w_0()
+                        .text_color(p.bad)
+                        .truncate()
+                        .child(first)
+                        .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx)),
+                )
             })
             .child(
                 div()
@@ -1319,6 +1383,8 @@ impl SettingsApp {
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.editor = None;
                         this.settings_open = true;
+                        this.confirm_remove = None;
+                        this.closing = false;
                         this.overlay_seq += 1;
                         window.focus(&this.overlay_focus);
                         cx.notify();
@@ -1336,7 +1402,7 @@ impl SettingsApp {
                         .min_w_0()
                         .child(div().font_weight(FontWeight::MEDIUM).child(title))
                         .when(!help.is_empty(), |d| {
-                            d.child(div().text_size(px(12.)).text_color(p.faint).child(help))
+                            d.child(div().text_size(ts(12.)).text_color(p.faint).child(help))
                         }),
                 )
                 .child(div().flex_none().child(control))
@@ -1346,7 +1412,7 @@ impl SettingsApp {
         let mode = self.cfg.settings.theme;
         let mode_btn = |label: &'static str, m: ThemeMode, cx: &mut Context<Self>| {
             choice(
-                Button::new(SharedString::from(format!("mode-{label}"))).small(),
+                Button::new(SharedString::from(format!("mode-{label}"))),
                 mode == m,
                 p,
                 cx,
@@ -1354,12 +1420,92 @@ impl SettingsApp {
             .label(label)
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.cfg.settings.theme = m;
-                theme::apply(m, window, cx);
+                theme::apply(&this.cfg.settings, window, cx);
                 this.save(cx);
             }))
         };
         let found = self.winhotkey_found;
         let dir = self.dir.clone();
+
+        // Accent: Windows' own, then the presets.
+        let accent_now = self.cfg.settings.accent.clone();
+        let mut swatches: Vec<(String, &'static str, Option<u32>)> =
+            vec![("windows".into(), "Windows accent", theme::windows_accent())];
+        swatches.extend(
+            theme::ACCENTS
+                .iter()
+                .map(|(n, c)| (format!("#{c:06X}"), *n, Some(*c))),
+        );
+        let accent_row =
+            h_flex()
+                .gap(sz(6.))
+                .children(swatches.into_iter().map(|(value, name, color)| {
+                    let on = accent_now.eq_ignore_ascii_case(&value);
+                    let fill: Hsla = color.map(|c| gpui::rgb(c).into()).unwrap_or(p.accent);
+                    div()
+                        .id(SharedString::from(format!("accent-{name}")))
+                        .size(sz(24.))
+                        .flex_none()
+                        .rounded_full()
+                        .border_2()
+                        .border_color(if on {
+                            p.text
+                        } else {
+                            gpui::transparent_black()
+                        })
+                        .p(sz(2.))
+                        .cursor_pointer()
+                        .child(div().size_full().rounded_full().bg(fill).when(
+                            value == "windows",
+                            |d| {
+                                // Marks "follow Windows" apart from the presets.
+                                d.flex().items_center().justify_center().child(
+                                    div()
+                                        .size(sz(6.))
+                                        .rounded_full()
+                                        .bg(gpui::white().opacity(0.85)),
+                                )
+                            },
+                        ))
+                        .tooltip(move |window, cx| Tooltip::new(name).build(window, cx))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.cfg.settings.accent = value.clone();
+                            theme::apply(&this.cfg.settings, window, cx);
+                            this.save(cx);
+                        }))
+                }));
+
+        let scale_now = self.cfg.settings.ui_scale;
+        let scale_btn = |v: u32, cx: &mut Context<Self>| {
+            choice(
+                Button::new(SharedString::from(format!("scale-{v}"))),
+                scale_now == v,
+                p,
+                cx,
+            )
+            .label(format!("{v} %"))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.cfg.settings.ui_scale = v;
+                theme::apply(&this.cfg.settings, window, cx);
+                this.save(cx);
+            }))
+        };
+        let text_now = self.cfg.settings.text_size;
+        let text_btn = |label: &'static str, v: TextSize, cx: &mut Context<Self>| {
+            choice(
+                Button::new(SharedString::from(format!("text-{label}"))),
+                text_now == v,
+                p,
+                cx,
+            )
+            .label(label)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.cfg.settings.text_size = v;
+                theme::apply(&this.cfg.settings, window, cx);
+                this.save(cx);
+            }))
+        };
+
         v_flex()
             .gap_3()
             .child(section("Starts with Windows"))
@@ -1373,6 +1519,28 @@ impl SettingsApp {
                     .child(mode_btn("System", ThemeMode::System, cx))
                     .child(mode_btn("Light", ThemeMode::Light, cx))
                     .child(mode_btn("Dark", ThemeMode::Dark, cx))
+                    .into_any_element(),
+            ))
+            .child(row("Accent colour", "Buttons, selection and focus rings.", accent_row.into_any_element()))
+            .child(row(
+                "Interface size",
+                "Makes everything in this window bigger or smaller.",
+                h_flex()
+                    .gap_1()
+                    .child(scale_btn(90, cx))
+                    .child(scale_btn(100, cx))
+                    .child(scale_btn(110, cx))
+                    .child(scale_btn(125, cx))
+                    .into_any_element(),
+            ))
+            .child(row(
+                "Text size",
+                "",
+                h_flex()
+                    .gap_1()
+                    .child(text_btn("Small", TextSize::Small, cx))
+                    .child(text_btn("Default", TextSize::Default, cx))
+                    .child(text_btn("Large", TextSize::Large, cx))
                     .into_any_element(),
             ))
             .child(row(
@@ -1397,6 +1565,17 @@ impl SettingsApp {
                     }))
                     .into_any_element(),
             ))
+            .child(row(
+                "Say rKey is still running when I close this window",
+                "A notification from the tray icon, so you know your hotkeys still work.",
+                Switch::new("s-close-notice")
+                    .checked(self.cfg.settings.close_notice)
+                    .on_click(cx.listener(|this, _: &bool, _, cx| {
+                        this.cfg.settings.close_notice = !this.cfg.settings.close_notice;
+                        this.save(cx);
+                    }))
+                    .into_any_element(),
+            ))
             .child(section("WinHotKey"))
             .child(match found {
                 Some(n) if n > 0 => row(
@@ -1404,7 +1583,6 @@ impl SettingsApp {
                     "Copies your WinHotKey hotkeys into rKey. Then turn off WinHotKey's \u{201C}Run on Windows startup\u{201D} so the two don't fight over the same keys.",
                     Button::new("import")
                         .primary()
-                        .small()
                         .label(format!("Import {n} hotkeys"))
                         .on_click(cx.listener(|this, _, _, cx| this.import_winhotkey(cx)))
                         .into_any_element(),
@@ -1417,7 +1595,6 @@ impl SettingsApp {
                 "config.toml",
                 "rKey reloads it the moment it changes, so you can edit it by hand too.",
                 Button::new("open-folder")
-                    .small()
                     .outline()
                     .icon(IconName::FolderOpen)
                     .label("Open folder")
@@ -1427,6 +1604,82 @@ impl SettingsApp {
                     })
                     .into_any_element(),
             ))
+            .child(section("About"))
+            .child(self.render_about(p))
+    }
+
+    fn render_about(&self, p: &Palette) -> AnyElement {
+        const REPO: &str = "https://github.com/TriptoAfsin/rKey";
+        let link = |id: &'static str, label: &'static str, icon: IconName, url: String| {
+            Button::new(id)
+                .ghost()
+                .icon(icon)
+                .label(label)
+                .on_click(move |_, _, _| {
+                    let _ = std::process::Command::new("explorer.exe").arg(&url).spawn();
+                })
+        };
+        let build = if win::packaged() {
+            "Microsoft Store"
+        } else {
+            "GitHub release"
+        };
+        v_flex()
+            .gap_3()
+            .child(
+                h_flex()
+                    .gap_3()
+                    .child(img("images/rkey.svg").size(sz(44.)).flex_none())
+                    .child(
+                        v_flex()
+                            .min_w_0()
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .items_baseline()
+                                    .child(div().text_size(ts(16.)).font_weight(FontWeight::SEMIBOLD).child("rKey"))
+                                    .child(
+                                        div()
+                                            .text_color(p.faint)
+                                            .child(format!("{} \u{00B7} {build}", env!("CARGO_PKG_VERSION"))),
+                                    ),
+                            )
+                            .child(div().text_size(ts(12.)).text_color(p.muted).child(
+                                "Global hotkeys for Windows. Free and open source, under the GPL 3.0 licence.",
+                            )),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .child(link("about-repo", "GitHub", IconName::GitHub, REPO.to_string()))
+                    .child(link(
+                        "about-notes",
+                        "What's new",
+                        IconName::ExternalLink,
+                        format!("{REPO}/releases"),
+                    ))
+                    .child(link(
+                        "about-issue",
+                        "Report a problem",
+                        IconName::ExternalLink,
+                        format!("{REPO}/issues/new"),
+                    ))
+                    .child(link(
+                        "about-privacy",
+                        "Privacy",
+                        IconName::ExternalLink,
+                        format!("{REPO}/blob/main/PRIVACY.md"),
+                    ))
+                    .child(link(
+                        "about-licence",
+                        "Licence",
+                        IconName::ExternalLink,
+                        format!("{REPO}/blob/main/LICENSE"),
+                    )),
+            )
+            .into_any_element()
     }
 
     fn render_startup_choices(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
@@ -1469,14 +1722,13 @@ impl SettingsApp {
                 .gap_2()
                 .child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(ts(12.))
                         .text_color(p.faint)
                         .child("Windows starts rKey's hotkeys when you sign in. You can turn that off in Windows Settings, under Apps \u{203A} Startup."),
                 )
                 .child(
                     h_flex().child(
                         Button::new("open-startup-apps")
-                            .small()
                             .outline()
                             .icon(IconName::ExternalLink)
                             .label("Open Startup apps")
@@ -1497,7 +1749,7 @@ impl SettingsApp {
                     .items_start()
                     .gap_3()
                     .p_2()
-                    .rounded(px(8.))
+                    .rounded(sz(8.))
                     .border_1()
                     .border_color(if on { p.accent } else { p.line })
                     .when(on, |d| d.bg(p.sel))
@@ -1507,8 +1759,8 @@ impl SettingsApp {
                     .when(busy, |d| d.opacity(0.6))
                     .child(
                         div()
-                            .mt(px(3.))
-                            .size(px(14.))
+                            .mt(sz(3.))
+                            .size(sz(14.))
                             .flex_none()
                             .rounded_full()
                             .border_1()
@@ -1517,14 +1769,14 @@ impl SettingsApp {
                             .items_center()
                             .justify_center()
                             .when(on, |d| {
-                                d.child(div().size(px(6.)).rounded_full().bg(p.accent))
+                                d.child(div().size(sz(6.)).rounded_full().bg(p.accent))
                             }),
                     )
                     .child(
                         v_flex()
                             .min_w_0()
                             .child(div().font_weight(FontWeight::MEDIUM).child(*title))
-                            .child(div().text_size(px(12.)).text_color(p.faint).child(*help)),
+                            .child(div().text_size(ts(12.)).text_color(p.faint).child(*help)),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if !on && !this.startup_busy {
@@ -1535,7 +1787,7 @@ impl SettingsApp {
             .when(busy, |d| {
                 d.child(
                     div()
-                        .text_size(px(12.))
+                        .text_size(ts(12.))
                         .text_color(p.faint)
                         .child("Changing it\u{2026} Windows may ask for admin rights."),
                 )
@@ -1549,7 +1801,30 @@ impl SettingsApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let (title, body, width): (&str, AnyElement, f32) = if self.editor.is_some() {
+        let (title, body, width): (&str, AnyElement, f32) = if let Some(i) = self.confirm_remove {
+            let (name, keys) = self
+                .cfg
+                .hotkeys
+                .get(i)
+                .map(|h| (h.display_name(), h.keys.to_string().replace('+', " + ")))
+                .unwrap_or_default();
+            (
+                "Remove hotkey",
+                v_flex()
+                    .gap_2()
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(div().font_weight(FontWeight::SEMIBOLD).child(name))
+                            .child(div().text_color(p.faint).child(keys)),
+                    )
+                    .child(div().text_color(p.muted).child(
+                        "rKey stops listening for these keys. You can undo this right after.",
+                    ))
+                    .into_any_element(),
+                420.,
+            )
+        } else if self.editor.is_some() {
             let new = self
                 .editor
                 .as_ref()
@@ -1568,27 +1843,54 @@ impl SettingsApp {
         } else {
             return None;
         };
-        let footer = if self.editor.is_some() {
-            self.render_editor_footer(p, cx).into_any_element()
-        } else {
-            h_flex()
-                .justify_end()
-                .child(
-                    Button::new("done")
-                        .primary()
-                        .small()
-                        .label("Done")
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.close_overlay(window, cx)),
-                        ),
-                )
-                .into_any_element()
-        };
+        let footer =
+            if self.confirm_remove.is_some() {
+                h_flex()
+                    .gap_2()
+                    .justify_end()
+                    .child(
+                        Button::new("confirm-cancel")
+                            .outline()
+                            .label("Keep it")
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.close_overlay(window, cx)),
+                            ),
+                    )
+                    .child(
+                        Button::new("confirm-remove")
+                            .danger()
+                            .label("Remove")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.confirm_remove_now(window, cx)
+                            })),
+                    )
+                    .into_any_element()
+            } else if self.editor.is_some() {
+                self.render_editor_footer(p, cx).into_any_element()
+            } else {
+                h_flex()
+                    .justify_end()
+                    .child(Button::new("done").primary().label("Done").on_click(
+                        cx.listener(|this, _, window, cx| this.close_overlay(window, cx)),
+                    ))
+                    .into_any_element()
+            };
         let seq = self.overlay_seq;
-        let backdrop_in =
-            Animation::new(self.motion(140)).with_easing(|t: f32| 1.0 - (1.0 - t).powi(3));
-        let dialog_in =
-            Animation::new(self.motion(220)).with_easing(|t: f32| 1.0 - (1.0 - t).powi(5));
+        // In: the backdrop fades in and the dialog rises 12 px. Out (closing):
+        // the reverse, a little quicker.
+        let out = self.closing;
+        let (backdrop_anim, dialog_anim) = if out {
+            (
+                Animation::new(self.motion(150)).with_easing(|t: f32| t * t),
+                Animation::new(self.motion(150)).with_easing(|t: f32| t * t),
+            )
+        } else {
+            (
+                Animation::new(self.motion(140)).with_easing(|t: f32| 1.0 - (1.0 - t).powi(3)),
+                Animation::new(self.motion(220)).with_easing(|t: f32| 1.0 - (1.0 - t).powi(5)),
+            )
+        };
+        let phase = if out { "out" } else { "in" };
         Some(
             div()
                 .id("scrim")
@@ -1613,10 +1915,10 @@ impl SettingsApp {
                                 this.save_editor(window, cx);
                             }
                         }))
-                        .w(px(width))
+                        .w(sz(width))
                         .max_h(relative(0.92))
                         .bg(p.raised)
-                        .rounded(px(10.))
+                        .rounded(sz(10.))
                         .border_1()
                         .border_color(p.line)
                         .shadow_lg()
@@ -1629,14 +1931,14 @@ impl SettingsApp {
                                 .justify_between()
                                 .child(
                                     div()
-                                        .text_size(px(16.))
+                                        .text_size(ts(16.))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .child(title),
                                 )
                                 .child(
                                     Button::new("close-dialog")
                                         .ghost()
-                                        .xsmall()
+                                        .small()
                                         .icon(IconName::Close)
                                         .tooltip("Close (Esc)")
                                         .on_click(cx.listener(|this, _, window, cx| {
@@ -1662,13 +1964,23 @@ impl SettingsApp {
                                 .border_color(p.line)
                                 .child(footer),
                         )
-                        .with_animation(("dialog-in", seq as usize), dialog_in, |el, t| {
-                            el.opacity(t).mt(px((1.0 - t) * 12.0))
-                        }),
+                        .with_animation(
+                            SharedString::from(format!("dialog-{phase}-{seq}")),
+                            dialog_anim,
+                            move |el, t| {
+                                if out {
+                                    el.opacity(1.0 - t).mt(sz(t * 8.0))
+                                } else {
+                                    el.opacity(t).mt(sz((1.0 - t) * 12.0))
+                                }
+                            },
+                        ),
                 )
-                .with_animation(("backdrop-in", seq as usize), backdrop_in, |el, t| {
-                    el.opacity(t)
-                })
+                .with_animation(
+                    SharedString::from(format!("backdrop-{phase}-{seq}")),
+                    backdrop_anim,
+                    move |el, t| el.opacity(if out { 1.0 - t } else { t }),
+                )
                 .into_any_element(),
         )
     }
@@ -1680,7 +1992,7 @@ impl SettingsApp {
         Some(
             div()
                 .absolute()
-                .bottom(px(40.))
+                .bottom(sz(40.))
                 .left_0()
                 .right_0()
                 .flex()
@@ -1691,10 +2003,10 @@ impl SettingsApp {
                         .pl_4()
                         .pr_2()
                         .py_2()
-                        .rounded(px(8.))
+                        .rounded(sz(8.))
                         .bg(p.text)
                         .text_color(p.bg)
-                        .text_size(px(12.5))
+                        .text_size(ts(12.5))
                         .shadow_lg()
                         .child(t.text.clone())
                         .when(t.undo.is_some(), |d| {
@@ -1703,7 +2015,7 @@ impl SettingsApp {
                                     .id("undo")
                                     .px_2()
                                     .py_1()
-                                    .rounded(px(5.))
+                                    .rounded(sz(5.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .underline()
                                     .cursor_pointer()
@@ -1713,7 +2025,7 @@ impl SettingsApp {
                         }),
                 )
                 .with_animation(("toast-in", t.seq as usize), toast_in, |el, a| {
-                    el.opacity(a).mb(px((1.0 - a) * 8.0))
+                    el.opacity(a).mb(sz((1.0 - a) * 8.0))
                 })
                 .into_any_element(),
         )
@@ -1722,11 +2034,11 @@ impl SettingsApp {
 
 fn legend(color: Hsla, text: &'static str, p: &Palette) -> impl IntoElement {
     h_flex()
-        .gap(px(6.))
+        .gap(sz(6.))
         .child(
             div()
-                .size(px(12.))
-                .rounded(px(3.))
+                .size(sz(12.))
+                .rounded(sz(3.))
                 .bg(color)
                 .border_1()
                 .border_color(p.keycap_line),
@@ -1760,11 +2072,17 @@ impl SettingsApp {
                 "name": e.name.read(cx).value().to_string(),
             })
         });
+        let confirm = self
+            .confirm_remove
+            .filter(|_| self.dialog_open())
+            .and_then(|i| self.cfg.hotkeys.get(i))
+            .map(|h| h.id.clone());
         json!({
+            "confirm_remove": confirm,
             "view": if self.view == ViewMode::Keyboard { "keyboard" } else { "list" },
             "theme": format!("{:?}", self.cfg.settings.theme).to_lowercase(),
             "dark": theme::get(cx).dark,
-            "selected": self.selected, "editor": editor, "settings_open": self.settings_open,
+            "selected": self.selected, "editor": if self.dialog_open() { editor } else { None }, "settings_open": self.settings_open,
             "toast": self.toast.as_ref().map(|t| t.text.to_string()),
             "running": self.running, "hotkeys": hotkeys,
         })
@@ -1840,7 +2158,7 @@ impl Render for SettingsApp {
             .size_full()
             .bg(p.bg)
             .text_color(p.text)
-            .text_size(px(13.))
+            .text_size(ts(13.))
             .font_family("Segoe UI")
             .child(self.render_title_bar(&p, cx))
             // Dialogs and the toast cover everything below the title bar, never

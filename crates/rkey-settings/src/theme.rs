@@ -4,7 +4,49 @@
 
 use gpui::{App, Global, Hsla, Window, WindowAppearance, rgb, rgba};
 use gpui_component::{Theme, ThemeMode};
-use rkey_core::config::ThemeMode as Mode;
+use rkey_core::config::{Settings, ThemeMode as Mode};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+/// Accent presets for Settings > Appearance: name and colour. "windows" uses
+/// Windows' own accent.
+pub const ACCENTS: [(&str, u32); 7] = [
+    ("Cobalt", 0x2F5BEA),
+    ("Violet", 0x7C5CFF),
+    ("Rose", 0xE5487A),
+    ("Amber", 0xE59400),
+    ("Emerald", 0x1F9D63),
+    ("Teal", 0x0EA5A4),
+    ("Graphite", 0x5B6474),
+];
+
+// The interface size and text size, as thousandths, read while drawing.
+static UI: AtomicU32 = AtomicU32::new(1000);
+static TEXT: AtomicU32 = AtomicU32::new(1000);
+
+fn ui() -> f32 {
+    UI.load(Ordering::Relaxed) as f32 / 1000.0
+}
+fn text() -> f32 {
+    TEXT.load(Ordering::Relaxed) as f32 / 1000.0
+}
+
+/// A length in the window, scaled by Settings > Interface size.
+pub fn sz(v: f32) -> gpui::Pixels {
+    gpui::px(v * ui())
+}
+
+/// A text size, scaled by Interface size and Text size.
+pub fn ts(v: f32) -> gpui::Pixels {
+    gpui::px(v * ui() * text())
+}
+
+/// "#RRGGBB" -> 0xRRGGBB.
+pub fn parse_hex(s: &str) -> Option<u32> {
+    let h = s.trim().trim_start_matches('#');
+    (h.len() == 6)
+        .then(|| u32::from_str_radix(h, 16).ok())
+        .flatten()
+}
 
 #[derive(Clone, Copy)]
 #[allow(dead_code)] // `dark` and `spark` are for the "just fired" flash, next.
@@ -45,7 +87,7 @@ fn hexa(c: u32) -> Hsla {
 /// Windows' accent colour (`HKCU\Software\Microsoft\Windows\DWM\AccentColor`,
 /// stored as 0xAABBGGRR), as 0xRRGGBB.
 #[cfg(windows)]
-fn windows_accent() -> Option<u32> {
+pub fn windows_accent() -> Option<u32> {
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
     let sub: Vec<u16> = "Software\\Microsoft\\Windows\\DWM\0"
         .encode_utf16()
@@ -71,7 +113,7 @@ fn windows_accent() -> Option<u32> {
     })
 }
 #[cfg(not(windows))]
-fn windows_accent() -> Option<u32> {
+pub fn windows_accent() -> Option<u32> {
     None
 }
 
@@ -88,11 +130,13 @@ fn fit_accent(c: Hsla, dark: bool) -> Hsla {
     c
 }
 
-pub fn palette(dark: bool, use_windows_accent: bool) -> Palette {
-    let accent = use_windows_accent
-        .then(windows_accent)
-        .flatten()
-        .map(|c| fit_accent(hex(c), dark));
+pub fn palette(dark: bool, accent_choice: &str) -> Palette {
+    let chosen = if accent_choice == "windows" {
+        windows_accent()
+    } else {
+        parse_hex(accent_choice)
+    };
+    let accent = chosen.map(|c| fit_accent(hex(c), dark));
     if dark {
         Palette {
             dark,
@@ -157,10 +201,16 @@ pub fn is_dark(mode: Mode, window: &Window) -> bool {
     }
 }
 
-/// Sets both gpui-component's theme and rKey's palette for this mode.
-pub fn apply(mode: Mode, window: &mut Window, cx: &mut App) {
-    let dark = is_dark(mode, window);
-    let p = palette(dark, true);
+/// Sets both gpui-component's theme and rKey's palette from the settings:
+/// mode, accent, interface size and text size.
+pub fn apply(settings: &Settings, window: &mut Window, cx: &mut App) {
+    let dark = is_dark(settings.theme, window);
+    let p = palette(dark, &settings.accent);
+    UI.store(settings.ui_scale.clamp(80, 150) * 10, Ordering::Relaxed);
+    TEXT.store(
+        (settings.text_size.factor() * 1000.0) as u32,
+        Ordering::Relaxed,
+    );
     Theme::change(
         if dark {
             ThemeMode::Dark
@@ -172,9 +222,9 @@ pub fn apply(mode: Mode, window: &mut Window, cx: &mut App) {
     );
     let t = Theme::global_mut(cx);
     t.font_family = "Segoe UI".into();
-    t.font_size = gpui::px(13.);
+    t.font_size = ts(13.);
     t.mono_font_family = "Cascadia Mono".into();
-    t.mono_font_size = gpui::px(12.);
+    t.mono_font_size = ts(12.);
     t.radius = gpui::px(6.);
     t.radius_lg = gpui::px(8.);
     t.shadow = false;

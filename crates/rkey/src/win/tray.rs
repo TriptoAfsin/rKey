@@ -10,7 +10,7 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, GetSystemMetrics, HICON, IMAGE_ICON,
-    LR_DEFAULTCOLOR, LoadImageW, MF_CHECKED, MF_SEPARATOR, MF_STRING, SM_CXSMICON,
+    LR_DEFAULTCOLOR, LoadImageW, MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, SM_CXSMICON,
     SetForegroundWindow, SetMenuDefaultItem, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
     TrackPopupMenu,
 };
@@ -91,6 +91,26 @@ pub fn update(hwnd: HWND, paused: bool) {
     unsafe { Shell_NotifyIconW(NIM_MODIFY, &d) };
 }
 
+/// Shows a notification from the tray icon.
+pub fn notify(hwnd: HWND, paused: bool, title: &str, text: &str) {
+    use windows_sys::Win32::UI::Shell::{NIF_INFO, NIIF_INFO, NIIF_RESPECT_QUIET_TIME};
+    let mut d = data(hwnd, paused);
+    d.uFlags |= NIF_INFO;
+    d.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME;
+    for (i, c) in title
+        .encode_utf16()
+        .take(d.szInfoTitle.len() - 1)
+        .enumerate()
+    {
+        d.szInfoTitle[i] = c;
+    }
+    for (i, c) in text.encode_utf16().take(d.szInfo.len() - 1).enumerate() {
+        d.szInfo[i] = c;
+    }
+    // SAFETY: d is a fully initialised NOTIFYICONDATAW.
+    unsafe { Shell_NotifyIconW(NIM_MODIFY, &d) };
+}
+
 pub fn remove(hwnd: HWND) {
     let d = data(hwnd, false);
     // SAFETY: as in add.
@@ -98,7 +118,9 @@ pub fn remove(hwnd: HWND) {
 }
 
 /// Shows the menu at the cursor and returns the chosen command, or 0.
-pub fn menu(hwnd: HWND, paused: bool, starts_at_sign_in: bool) -> usize {
+/// `supervised`: the rKey service started this copy, so "Exit" would only
+/// bring it straight back; the menu offers a restart and says why instead.
+pub fn menu(hwnd: HWND, paused: bool, starts_at_sign_in: bool, supervised: bool) -> usize {
     let item = |m, flags: u32, id: usize, text: &str| {
         let t = wide(text);
         // SAFETY: m is a live menu; the text is copied by AppendMenuW.
@@ -115,14 +137,20 @@ pub fn menu(hwnd: HWND, paused: bool, starts_at_sign_in: bool) -> usize {
             "Pause all hotkeys",
         );
         item(m, 0, CMD_RELOAD, "Reload");
-        item(
-            m,
-            if starts_at_sign_in { MF_CHECKED } else { 0 },
-            CMD_STARTUP,
-            "Start at sign-in",
-        );
-        AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
-        item(m, 0, CMD_EXIT, "Exit");
+        if supervised {
+            AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
+            item(m, MF_GRAYED, 0, "Started by the rKey service");
+            item(m, 0, CMD_EXIT, "Restart rKey");
+        } else {
+            item(
+                m,
+                if starts_at_sign_in { MF_CHECKED } else { 0 },
+                CMD_STARTUP,
+                "Start at sign-in",
+            );
+            AppendMenuW(m, MF_SEPARATOR, 0, std::ptr::null());
+            item(m, 0, CMD_EXIT, "Exit");
+        }
         SetMenuDefaultItem(m, CMD_OPEN as u32, 0);
         let mut pt = POINT { x: 0, y: 0 };
         GetCursorPos(&mut pt);
