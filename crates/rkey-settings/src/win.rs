@@ -83,9 +83,37 @@ pub fn data_folder_for_explorer(dir: &std::path::Path) -> PathBuf {
         return dir.to_path_buf();
     }
     let family = String::from_utf16_lossy(&buf[..buf.len().saturating_sub(1)]);
-    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_default();
-    let redirected = local.join("Packages").join(family).join(r"LocalCache\Roaming\rKey");
-    if redirected.is_dir() { redirected } else { dir.to_path_buf() }
+    let local = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    let redirected = local
+        .join("Packages")
+        .join(family)
+        .join(r"LocalCache\Roaming\rKey");
+    if redirected.is_dir() {
+        redirected
+    } else {
+        dir.to_path_buf()
+    }
+}
+
+/// Windows' "Animation effects" (Settings > Accessibility > Visual effects).
+/// rKey shows no motion when it's off.
+pub fn system_animations() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
+    };
+    let mut on: i32 = 1;
+    // SAFETY: SPI_GETCLIENTAREAANIMATION writes one BOOL into `on`.
+    unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            &mut on as *mut i32 as *mut _,
+            0,
+        )
+    };
+    on != 0
 }
 
 pub fn daemon_running() -> bool {

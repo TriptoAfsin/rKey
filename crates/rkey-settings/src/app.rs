@@ -8,11 +8,12 @@ use std::time::{Duration, Instant, SystemTime};
 use gpui::AppContext;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Div, Entity, FocusHandle, Focusable, FontWeight, Hsla,
-    InteractiveElement, IntoElement, KeyBinding, ParentElement, Render, SharedString,
-    StatefulInteractiveElement, Styled, Subscription, Window, actions, div, img, px, relative, svg,
+    Animation, AnimationExt, AnyElement, App, ClickEvent, Context, Div, Entity, FocusHandle,
+    Focusable, FontWeight, Hsla, InteractiveElement, IntoElement, KeyBinding, ParentElement,
+    Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, actions, div,
+    img, px, relative, svg,
 };
-use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::switch::Switch;
 use gpui_component::tooltip::Tooltip;
@@ -101,6 +102,8 @@ pub struct SettingsApp {
     winhotkey_found: Option<usize>,
     toast: Option<Toast>,
     toast_seq: u64,
+    /// Bumped whenever a dialog opens, so its entrance plays each time.
+    overlay_seq: u64,
     focus: FocusHandle,
     list_focus: FocusHandle,
     pub overlay_focus: FocusHandle,
@@ -164,6 +167,7 @@ impl SettingsApp {
             winhotkey_found: None,
             toast: None,
             toast_seq: 0,
+            overlay_seq: 0,
             focus: cx.focus_handle(),
             list_focus: cx.focus_handle(),
             overlay_focus: cx.focus_handle(),
@@ -323,6 +327,16 @@ impl SettingsApp {
         .detach();
     }
 
+    /// How long an animation lasts: `ms`, or no time at all when rKey's
+    /// Animations setting or Windows' Animation effects is off.
+    fn motion(&self, ms: u64) -> Duration {
+        if self.cfg.settings.animations && win::system_animations() {
+            Duration::from_millis(ms)
+        } else {
+            Duration::from_millis(1)
+        }
+    }
+
     // ---------- config ----------
 
     pub fn reload(&mut self, cx: &mut Context<Self>) {
@@ -451,6 +465,7 @@ impl SettingsApp {
             self.selected = Some(h.id.clone());
         }
         self.settings_open = false;
+        self.overlay_seq += 1;
         self.editor = Some(Editor::new(h.as_ref(), preset, window, cx));
         if let Some(e) = &self.editor {
             if index.is_none() && preset.is_none() {
@@ -498,6 +513,24 @@ impl SettingsApp {
 }
 
 // ---------- pieces shared with the editor ----------
+
+/// One option in a set of choices: the chosen one carries the accent border
+/// and tint (like the position tiles), the rest are plain outlines.
+pub fn choice(b: Button, on: bool, p: &Palette, cx: &App) -> Button {
+    if on {
+        b.custom(
+            ButtonCustomVariant::new(cx)
+                .color(p.sel)
+                .foreground(p.text)
+                .border(p.accent)
+                .hover(p.sel)
+                .active(p.sel)
+                .shadow(false),
+        )
+    } else {
+        b.outline()
+    }
+}
 
 pub fn keycap(label: AnyElement, p: &Palette, dim: bool) -> Div {
     div()
@@ -736,6 +769,7 @@ impl SettingsApp {
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.editor = None;
                         this.settings_open = true;
+                        this.overlay_seq += 1;
                         window.focus(&this.overlay_focus);
                         cx.notify();
                     })),
@@ -1175,15 +1209,17 @@ impl SettingsApp {
                     )
                     .children(LAYERS.iter().map(|(label, m)| {
                         let m = *m;
-                        Button::new(SharedString::from(format!("layer-{label}")))
-                            .small()
-                            .outline()
-                            .selected(layer == m)
-                            .label(format!("{label}  {}", count(m)))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.layer = m;
-                                cx.notify();
-                            }))
+                        choice(
+                            Button::new(SharedString::from(format!("layer-{label}"))).small(),
+                            layer == m,
+                            p,
+                            cx,
+                        )
+                        .label(format!("{label}  {}", count(m)))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.layer = m;
+                            cx.notify();
+                        }))
                     })),
             )
             .child(
@@ -1256,6 +1292,7 @@ impl SettingsApp {
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.editor = None;
                         this.settings_open = true;
+                        this.overlay_seq += 1;
                         window.focus(&this.overlay_focus);
                         cx.notify();
                     })),
@@ -1281,16 +1318,18 @@ impl SettingsApp {
             |title: &'static str| div().font_weight(FontWeight::SEMIBOLD).mt_2().child(title);
         let mode = self.cfg.settings.theme;
         let mode_btn = |label: &'static str, m: ThemeMode, cx: &mut Context<Self>| {
-            Button::new(SharedString::from(format!("mode-{label}")))
-                .small()
-                .outline()
-                .selected(mode == m)
-                .label(label)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.cfg.settings.theme = m;
-                    theme::apply(m, window, cx);
-                    this.save(cx);
-                }))
+            choice(
+                Button::new(SharedString::from(format!("mode-{label}"))).small(),
+                mode == m,
+                p,
+                cx,
+            )
+            .label(label)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.cfg.settings.theme = m;
+                theme::apply(m, window, cx);
+                this.save(cx);
+            }))
         };
         let found = self.winhotkey_found;
         let dir = self.dir.clone();
@@ -1307,6 +1346,17 @@ impl SettingsApp {
                     .child(mode_btn("System", ThemeMode::System, cx))
                     .child(mode_btn("Light", ThemeMode::Light, cx))
                     .child(mode_btn("Dark", ThemeMode::Dark, cx))
+                    .into_any_element(),
+            ))
+            .child(row(
+                "Animations",
+                "Dialogs and views ease in. Off here, or with Windows' Animation effects off, nothing moves.",
+                Switch::new("s-animations")
+                    .checked(self.cfg.settings.animations)
+                    .on_click(cx.listener(|this, _: &bool, _, cx| {
+                        this.cfg.settings.animations = !this.cfg.settings.animations;
+                        this.save(cx);
+                    }))
                     .into_any_element(),
             ))
             .child(row(
@@ -1507,6 +1557,11 @@ impl SettingsApp {
                 )
                 .into_any_element()
         };
+        let seq = self.overlay_seq;
+        let backdrop_in =
+            Animation::new(self.motion(140)).with_easing(|t: f32| 1.0 - (1.0 - t).powi(3));
+        let dialog_in =
+            Animation::new(self.motion(220)).with_easing(|t: f32| 1.0 - (1.0 - t).powi(5));
         Some(
             div()
                 .id("scrim")
@@ -1579,14 +1634,22 @@ impl SettingsApp {
                                 .border_t_1()
                                 .border_color(p.line)
                                 .child(footer),
-                        ),
+                        )
+                        .with_animation(("dialog-in", seq as usize), dialog_in, |el, t| {
+                            el.opacity(t).mt(px((1.0 - t) * 12.0))
+                        }),
                 )
+                .with_animation(("backdrop-in", seq as usize), backdrop_in, |el, t| {
+                    el.opacity(t)
+                })
                 .into_any_element(),
         )
     }
 
     fn render_toast(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         let t = self.toast.as_ref()?;
+        let toast_in =
+            Animation::new(self.motion(200)).with_easing(|t: f32| 1.0 - (1.0 - t).powi(4));
         Some(
             div()
                 .absolute()
@@ -1622,6 +1685,9 @@ impl SettingsApp {
                             )
                         }),
                 )
+                .with_animation(("toast-in", t.seq as usize), toast_in, |el, a| {
+                    el.opacity(a).mb(px((1.0 - a) * 8.0))
+                })
                 .into_any_element(),
         )
     }
@@ -1650,9 +1716,19 @@ impl Focusable for SettingsApp {
 impl Render for SettingsApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::get(cx);
+        let view_in =
+            Animation::new(self.motion(160)).with_easing(|t: f32| 1.0 - (1.0 - t).powi(3));
         let body = match self.view {
-            ViewMode::List => self.render_list(&p, cx).into_any_element(),
-            ViewMode::Keyboard => self.render_keyboard(&p, cx).into_any_element(),
+            ViewMode::List => div()
+                .size_full()
+                .child(self.render_list(&p, cx))
+                .with_animation("view-list-in", view_in, |el, t| el.opacity(t))
+                .into_any_element(),
+            ViewMode::Keyboard => div()
+                .size_full()
+                .child(self.render_keyboard(&p, cx))
+                .with_animation("view-keyboard-in", view_in, |el, t| el.opacity(t))
+                .into_any_element(),
         };
         let overlay = self.render_overlay(&p, window, cx);
         let toast = self.render_toast(&p, cx);
@@ -1667,6 +1743,7 @@ impl Render for SettingsApp {
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
                 this.editor = None;
                 this.settings_open = true;
+                this.overlay_seq += 1;
                 window.focus(&this.overlay_focus);
                 cx.notify();
             }))

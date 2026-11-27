@@ -13,7 +13,7 @@ use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::input::{Input, InputState};
 use gpui_component::select::{Select, SelectEvent, SelectState};
-use gpui_component::{Disableable, IconName, IndexPath, Selectable, Sizable, h_flex, v_flex};
+use gpui_component::{Disableable, IconName, IndexPath, Sizable, h_flex, v_flex};
 use rkey_core::config::{
     Action, ActionKind, CustomRect, Hotkey, IfRunning, MediaOp, Show, TypeMethod, WindowOp,
 };
@@ -21,7 +21,7 @@ use rkey_core::conflict::{self, Level};
 use rkey_core::keys::{Chord, KEYS, Mods, key_from_name};
 use rkey_core::template::PLACEHOLDERS;
 
-use crate::app::{SettingsApp, keycaps, own_icon};
+use crate::app::{SettingsApp, choice, keycaps, own_icon};
 use crate::theme::Palette;
 use crate::win;
 
@@ -217,7 +217,9 @@ impl Editor {
                 window,
                 cx,
                 h.map(|h| h.name.as_str()).unwrap_or(""),
-                "Optional",
+                // The name the list shows when none is given (DESIGN.md).
+                &h.map(|h| h.action.default_name())
+                    .unwrap_or_else(|| "Optional".into()),
             ),
             path: input(window, cx, &path, "C:\\Program Files\\…\\app.exe"),
             args: input(window, cx, &args, "--new-window"),
@@ -702,30 +704,38 @@ impl SettingsApp {
                         h_flex()
                             .gap_1()
                             .child(
-                                Button::new("m-keys")
-                                    .small()
-                                    .outline()
-                                    .selected(method == TypeMethod::Keys)
-                                    .label("Type it key by key")
-                                    .on_click(cx.listener(|this, _, _, cx| {
+                                choice(
+                                    Button::new("m-keys").small(),
+                                    method == TypeMethod::Keys,
+                                    p,
+                                    cx,
+                                )
+                                .label("Type it key by key")
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
                                         if let Some(ed) = this.editor.as_mut() {
                                             ed.method = TypeMethod::Keys;
                                         }
                                         cx.notify();
-                                    })),
+                                    },
+                                )),
                             )
                             .child(
-                                Button::new("m-paste")
-                                    .small()
-                                    .outline()
-                                    .selected(method == TypeMethod::Paste)
-                                    .label("Paste it (works with emoji)")
-                                    .on_click(cx.listener(|this, _, _, cx| {
+                                choice(
+                                    Button::new("m-paste").small(),
+                                    method == TypeMethod::Paste,
+                                    p,
+                                    cx,
+                                )
+                                .label("Paste it (works with emoji)")
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
                                         if let Some(ed) = this.editor.as_mut() {
                                             ed.method = TypeMethod::Paste;
                                         }
                                         cx.notify();
-                                    })),
+                                    },
+                                )),
                             ),
                     )
                     .into_any_element()
@@ -803,17 +813,21 @@ impl SettingsApp {
                             .gap_1()
                             .children(MediaOp::ALL.iter().map(|m| {
                                 let m = *m;
-                                Button::new(SharedString::from(format!("media-{m:?}")))
-                                    .small()
-                                    .outline()
-                                    .selected(cur == m)
-                                    .label(m.label())
-                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                choice(
+                                    Button::new(SharedString::from(format!("media-{m:?}"))).small(),
+                                    cur == m,
+                                    p,
+                                    cx,
+                                )
+                                .label(m.label())
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
                                         if let Some(ed) = this.editor.as_mut() {
                                             ed.media = m;
                                         }
                                         cx.notify();
-                                    }))
+                                    },
+                                ))
                             })),
                     )
                     .into_any_element()
@@ -1040,17 +1054,17 @@ impl SettingsApp {
                         v_flex().gap_1().child(label("Display the window", p)).child(
                             h_flex()
                                 .gap_1()
-                                .child(Button::new("sh-n").small().outline().label("Normal").selected(show == Show::Normal).on_click(pick(cx, |e| e.show = Show::Normal)))
-                                .child(Button::new("sh-min").small().outline().label("Minimized").selected(show == Show::Minimized).on_click(pick(cx, |e| e.show = Show::Minimized)))
-                                .child(Button::new("sh-max").small().outline().label("Maximized").selected(show == Show::Maximized).on_click(pick(cx, |e| e.show = Show::Maximized))),
+                                .child(choice(Button::new("sh-n").small(), show == Show::Normal, p, cx).label("Normal").on_click(pick(cx, |e| e.show = Show::Normal)))
+                                .child(choice(Button::new("sh-min").small(), show == Show::Minimized, p, cx).label("Minimized").on_click(pick(cx, |e| e.show = Show::Minimized)))
+                                .child(choice(Button::new("sh-max").small(), show == Show::Maximized, p, cx).label("Maximized").on_click(pick(cx, |e| e.show = Show::Maximized))),
                         ),
                     )
                     .child(
                         v_flex().gap_1().child(label("If it's already open", p)).child(
                             h_flex()
                                 .gap_1()
-                                .child(Button::new("ir-s").small().outline().label("Switch to it").selected(ir == IfRunning::Switch).on_click(pick(cx, |e| e.if_running = IfRunning::Switch)))
-                                .child(Button::new("ir-n").small().outline().label("Open another").selected(ir == IfRunning::New).on_click(pick(cx, |e| e.if_running = IfRunning::New))),
+                                .child(choice(Button::new("ir-s").small(), ir == IfRunning::Switch, p, cx).label("Switch to it").on_click(pick(cx, |e| e.if_running = IfRunning::Switch)))
+                                .child(choice(Button::new("ir-n").small(), ir == IfRunning::New, p, cx).label("Open another").on_click(pick(cx, |e| e.if_running = IfRunning::New))),
                         ),
                     )
                     .child(
