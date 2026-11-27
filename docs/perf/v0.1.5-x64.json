@@ -1,0 +1,14 @@
+{
+  "label": "x64",
+  "date": "2026-11-27",
+  "machine": "AMD EPYC 7763 64-Core Processor, Microsoft Windows Server 2025 Datacenter",
+  "daemon": {
+    "private_ws_kb": 176.0,
+    "private_kb": 1772.0,
+    "ws_kb": 416.0,
+    "cpu_pct": 0.0,
+    "handles": 153,
+    "threads": 1,
+    "exe_kb": 909.0
+  }
+}
