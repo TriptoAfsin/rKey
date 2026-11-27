@@ -66,6 +66,8 @@ jobs:
         run: target\debug\rkey-e2e.exe --bin-dir target\debug --only A,C,D,E
       - name: Flows B and D6 (real key presses)
         continue-on-error: true
+        # The hosted runner's desktop can stall on real input; never hold a release.
+        timeout-minutes: 5
         run: target\debug\rkey-e2e.exe --bin-dir target\debug --only A1,B,D --real-input
 
   # rkey-core is pure Rust, so its tests also run on Linux (cheap and fast).
