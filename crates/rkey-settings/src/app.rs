@@ -1679,6 +1679,12 @@ impl SettingsApp {
                         format!("{REPO}/blob/main/PRIVACY.md"),
                     ))
                     .child(link(
+                        "about-terms",
+                        "Terms",
+                        IconName::ExternalLink,
+                        format!("{REPO}/blob/main/TERMS.md"),
+                    ))
+                    .child(link(
                         "about-licence",
                         "Licence",
                         IconName::ExternalLink,

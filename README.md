@@ -136,3 +136,7 @@ The programs land in `target\release`. See [AGENTS.md](AGENTS.md) for how the co
 ## Licence
 
 [GPL-3.0-or-later](LICENSE). rKey is free software: you can change it and share it under the terms of the GNU General Public License, version 3 or later.
+
+## Privacy and terms
+
+rKey collects no personal data and makes no network requests of its own. Read the [privacy policy](PRIVACY.md) and the [terms of use](TERMS.md).

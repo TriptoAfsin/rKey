@@ -4,6 +4,14 @@ All notable changes to rKey. The format follows [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added
+
+- Terms of use (`TERMS.md`), linked from the README and Settings > About.
+
+### Changed
+
+- The privacy policy covers everything the Microsoft Store asks about: each file rKey keeps, what it reads and when, permissions, the Store and GitHub, children, deleting your data, changes and contact.
+
 ## [0.1.5] - 2026-11-27
 
 ### Added
