@@ -25,6 +25,11 @@ impl Mods {
         (Mods::SHIFT, "Shift"),
     ];
 
+    /// From the bit values above (Win 1, Ctrl 2, Alt 4, Shift 8).
+    pub const fn from_bits(bits: u8) -> Mods {
+        Mods(bits & 0xF)
+    }
+
     pub const fn contains(self, other: Mods) -> bool {
         self.0 & other.0 == other.0 && other.0 != 0
     }

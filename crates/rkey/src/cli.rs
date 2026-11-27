@@ -27,6 +27,7 @@ Usage:
                                     Tell the running rKey what to do
   rkey settings                     Open the rKey window
   rkey import winhotkey [--json]    Copy your WinHotKey hotkeys into rKey
+  rkey import winhotkey --dry-run   How many would be imported, without changing anything
   rkey export                       Print config.toml
   rkey startup enable [--elevated]  Start rKey at sign-in (--elevated: work in admin windows too)
   rkey startup disable
@@ -111,6 +112,7 @@ pub fn run(args: &[String]) -> i32 {
             }
         }
         ["import", "winhotkey"] => import(json),
+        ["import", "winhotkey", "--dry-run"] => import_dry_run(json),
         ["export"] => match load() {
             Ok(cfg) => {
                 out(&cfg.to_toml());
@@ -313,6 +315,23 @@ fn import(json: bool) -> i32 {
                 "Turn off WinHotKey's \"Run on Windows startup\" so the two don't fight over the same keys.",
             );
         }
+    }
+    0
+}
+
+/// Counts what an import would add, without saving anything.
+fn import_dry_run(json: bool) -> i32 {
+    let entries = registry::winhotkey_entries();
+    let mut cfg = load().unwrap_or_default();
+    let r = winhotkey::import(&mut cfg, &entries);
+    if json {
+        out(&json!({ "found": entries.len(), "new": r.added.len(), "keys": r.added }).to_string());
+    } else {
+        out(&format!(
+            "{} of {} WinHotKey hotkeys would be imported.",
+            r.added.len(),
+            entries.len()
+        ));
     }
     0
 }

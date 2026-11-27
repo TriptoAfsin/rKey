@@ -1,7 +1,35 @@
 [package]
 name = "rkey-settings"
+description = "rKey's settings window, drawn with GPUI. Runs only while it's open."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "rkey-settings"
+path = "src/main.rs"
 
 [dependencies]
+rkey-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+gpui = "0.2.2"
+gpui-component = "0.4.2"
+gpui-component-assets = "0.4.2"
+
+[target.'cfg(windows)'.dependencies.windows-sys]
+workspace = true
+features = [
+    "Win32_Foundation",
+    "Win32_System_DataExchange",
+    "Win32_System_ProcessStatus",
+    "Win32_Security",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[build-dependencies]
+embed-resource = "3"

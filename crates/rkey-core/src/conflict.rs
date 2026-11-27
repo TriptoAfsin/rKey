@@ -184,19 +184,19 @@ mod tests {
     #[test]
     fn app_scoped_hotkeys_only_clash_when_their_apps_overlap() {
         let mut cfg = Config::default();
-        let mut a = hk("a", "Win+Alt+K");
+        let mut a = hk("a", "Win+Alt+J");
         a.only_in = vec!["code.exe".into()];
         cfg.hotkeys.push(a);
         assert_eq!(
-            check(c("Win+Alt+K"), &["chrome.exe".into()], &cfg, None),
+            check(c("Win+Alt+J"), &["chrome.exe".into()], &cfg, None),
             Verdict::Free
         );
         assert!(matches!(
-            check(c("Win+Alt+K"), &["Code.exe".into()], &cfg, None),
+            check(c("Win+Alt+J"), &["Code.exe".into()], &cfg, None),
             Verdict::Duplicate { .. }
         ));
         assert!(matches!(
-            check(c("Win+Alt+K"), &[], &cfg, None),
+            check(c("Win+Alt+J"), &[], &cfg, None),
             Verdict::Duplicate { .. }
         ));
     }
@@ -204,9 +204,9 @@ mod tests {
     #[test]
     fn disabled_hotkeys_do_not_clash() {
         let mut cfg = Config::default();
-        let mut a = hk("a", "Win+Alt+K");
+        let mut a = hk("a", "Win+Alt+J");
         a.enabled = false;
         cfg.hotkeys.push(a);
-        assert_eq!(check(c("Win+Alt+K"), &[], &cfg, None), Verdict::Free);
+        assert_eq!(check(c("Win+Alt+J"), &[], &cfg, None), Verdict::Free);
     }
 }

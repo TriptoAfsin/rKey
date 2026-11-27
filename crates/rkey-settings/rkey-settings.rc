@@ -1,0 +1,5 @@
+// rkey-settings.exe's app icon. Resource 1 is the one GPUI loads for the
+// window. GPUI embeds its own manifest, so none here.
+#pragma code_page(65001)
+
+1 ICON "../../packaging/windows/rkey.ico"

@@ -1,0 +1,1614 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The window (DESIGN.md, "Window"): title bar, toolbar, the hotkey list or
+//! the keyboard view, the status bar, and the edit and settings dialogs.
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant, SystemTime};
+
+use gpui::AppContext;
+use gpui::prelude::FluentBuilder;
+use gpui::{
+    AnyElement, App, ClickEvent, Context, Div, Entity, FocusHandle, Focusable, FontWeight, Hsla,
+    InteractiveElement, IntoElement, KeyBinding, ParentElement, Render, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, Window, actions, div, img, px, relative, svg,
+};
+use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_component::switch::Switch;
+use gpui_component::tooltip::Tooltip;
+use gpui_component::{Disableable, Icon, IconName, Selectable, Sizable, TitleBar, h_flex, v_flex};
+use rkey_core::builtin::builtins;
+use rkey_core::config::{Config, Hotkey, ThemeMode};
+use rkey_core::conflict::{self, Level, Verdict};
+use rkey_core::keys::{Chord, Mods, key_from_name};
+use rkey_core::paths::{self, CONFIG_FILE, STATUS_FILE};
+use rkey_core::status::{DaemonStatus, RegState};
+
+use crate::editor::Editor;
+use crate::theme::{self, Palette};
+use crate::win;
+
+actions!(
+    rkey,
+    [
+        NewHotkey,
+        EditSelected,
+        RemoveSelected,
+        ToggleSelected,
+        FocusSearch,
+        SelectNext,
+        SelectPrev,
+        OpenSettings,
+        ReloadConfig,
+        CloseOverlay,
+        SaveEditor
+    ]
+);
+
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("ctrl-n", NewHotkey, Some("RKey")),
+        KeyBinding::new("ctrl-f", FocusSearch, Some("RKey")),
+        KeyBinding::new("ctrl-,", OpenSettings, Some("RKey")),
+        KeyBinding::new("f5", ReloadConfig, Some("RKey")),
+        KeyBinding::new("enter", EditSelected, Some("HotkeyList")),
+        KeyBinding::new("delete", RemoveSelected, Some("HotkeyList")),
+        KeyBinding::new("space", ToggleSelected, Some("HotkeyList")),
+        KeyBinding::new("down", SelectNext, Some("HotkeyList")),
+        KeyBinding::new("up", SelectPrev, Some("HotkeyList")),
+        KeyBinding::new("escape", CloseOverlay, Some("RKeyOverlay")),
+        KeyBinding::new("ctrl-s", SaveEditor, Some("RKeyOverlay")),
+    ]);
+}
+
+/// An icon from rKey's own set (assets.rs).
+pub fn own_icon(name: &str) -> Icon {
+    Icon::new(IconName::Plus).path(SharedString::from(format!("icons/rkey-{name}.svg")))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ViewMode {
+    List,
+    Keyboard,
+}
+
+struct Toast {
+    text: SharedString,
+    undo: Option<(usize, Hotkey)>,
+    seq: u64,
+}
+
+pub struct SettingsApp {
+    pub dir: PathBuf,
+    pub cfg: Config,
+    pub load_error: Option<String>,
+    status: Option<DaemonStatus>,
+    status_stamp: Option<SystemTime>,
+    running: bool,
+    mem_kb: Option<u64>,
+    cpu_pct: f32,
+    last_cpu: Option<(u64, Instant)>,
+    view: ViewMode,
+    layer: Mods,
+    search: Entity<InputState>,
+    query: String,
+    pub selected: Option<String>,
+    builtin_open: bool,
+    pub editor: Option<Editor>,
+    settings_open: bool,
+    startup: Option<String>,
+    startup_busy: bool,
+    winhotkey_found: Option<usize>,
+    toast: Option<Toast>,
+    toast_seq: u64,
+    focus: FocusHandle,
+    list_focus: FocusHandle,
+    pub overlay_focus: FocusHandle,
+    _subs: Vec<Subscription>,
+}
+
+fn read_config(dir: &std::path::Path) -> (Config, Option<String>) {
+    match std::fs::read_to_string(dir.join(CONFIG_FILE)) {
+        Ok(t) => match Config::from_toml(&t) {
+            Ok(c) => (c, None),
+            Err(e) => (Config::default(), Some(e.to_string())),
+        },
+        Err(_) => (Config::default(), None),
+    }
+}
+
+impl SettingsApp {
+    pub fn new(dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let (cfg, load_error) = read_config(&dir);
+        theme::apply(cfg.settings.theme, window, cx);
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+        let mut subs = vec![
+            cx.subscribe(&search, |this: &mut Self, s, e: &InputEvent, cx| {
+                if let InputEvent::Change = e {
+                    this.query = s.read(cx).value().to_string();
+                    if this.view != ViewMode::List {
+                        this.view = ViewMode::List;
+                    }
+                    cx.notify();
+                }
+            }),
+        ];
+        subs.push(
+            cx.observe_window_appearance(window, |this: &mut Self, window, cx| {
+                if this.cfg.settings.theme == ThemeMode::System {
+                    theme::apply(ThemeMode::System, window, cx);
+                }
+            }),
+        );
+        let selected = cfg.hotkeys.first().map(|h| h.id.clone());
+        let mut me = SettingsApp {
+            dir,
+            cfg,
+            load_error,
+            status: None,
+            status_stamp: None,
+            running: false,
+            mem_kb: None,
+            cpu_pct: 0.0,
+            last_cpu: None,
+            view: ViewMode::List,
+            layer: Mods::WIN | Mods::ALT,
+            search,
+            query: String::new(),
+            selected,
+            builtin_open: false,
+            editor: None,
+            settings_open: false,
+            startup: None,
+            startup_busy: false,
+            winhotkey_found: None,
+            toast: None,
+            toast_seq: 0,
+            focus: cx.focus_handle(),
+            list_focus: cx.focus_handle(),
+            overlay_focus: cx.focus_handle(),
+            _subs: subs,
+        };
+        me.poll(cx);
+        me.start_polling(cx);
+        me.refresh_startup(cx);
+        me.refresh_winhotkey(cx);
+        window.focus(&me.list_focus);
+        me
+    }
+
+    // ---------- background ----------
+
+    /// Once a second while the window is open: is the daemon running, what
+    /// did it register, and its memory and CPU for the status bar.
+    fn start_polling(&self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                if this.update(cx, |this, cx| this.poll(cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn poll(&mut self, cx: &mut Context<Self>) {
+        let mut changed = false;
+        let running = win::daemon_running();
+        if running != self.running {
+            self.running = running;
+            changed = true;
+        }
+        let path = self.dir.join(STATUS_FILE);
+        let stamp = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        if stamp != self.status_stamp {
+            self.status_stamp = stamp;
+            self.status = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|t| DaemonStatus::from_json(&t));
+            changed = true;
+        }
+        if let (true, Some(pid)) = (running, self.status.as_ref().map(|s| s.pid)) {
+            if let Some(u) = win::usage(pid) {
+                let now = Instant::now();
+                if let Some((cpu, at)) = self.last_cpu {
+                    let wall = now.duration_since(at).as_nanos() as f64 / 100.0;
+                    if wall > 0.0 {
+                        let pct = ((u.cpu_100ns.saturating_sub(cpu)) as f64 / wall * 100.0) as f32;
+                        if (pct - self.cpu_pct).abs() > 0.05 {
+                            self.cpu_pct = pct;
+                            changed = true;
+                        }
+                    }
+                }
+                self.last_cpu = Some((u.cpu_100ns, now));
+                if self.mem_kb != Some(u.private_kb) {
+                    self.mem_kb = Some(u.private_kb);
+                    changed = true;
+                }
+            }
+        } else if self.mem_kb.is_some() {
+            self.mem_kb = None;
+            changed = true;
+        }
+        if changed {
+            cx.notify();
+        }
+    }
+
+    fn refresh_startup(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let r = cx
+                .background_executor()
+                .spawn(async { win::rkey(&["startup", "status", "--json"]) })
+                .await;
+            let mode = r.ok().and_then(|t| {
+                serde_json::from_str::<serde_json::Value>(t.trim())
+                    .ok()?
+                    .get("startup")?
+                    .as_str()
+                    .map(String::from)
+            });
+            let _ = this.update(cx, |this, cx| {
+                this.startup = mode;
+                this.startup_busy = false;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn set_startup(&mut self, args: &'static [&'static str], cx: &mut Context<Self>) {
+        self.startup_busy = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let r = cx
+                .background_executor()
+                .spawn(async move { win::rkey(args) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Err(e) = r {
+                    this.show_toast(e, None, cx);
+                }
+                this.refresh_startup(cx);
+            });
+        })
+        .detach();
+    }
+
+    fn refresh_winhotkey(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let r = cx
+                .background_executor()
+                .spawn(async { win::rkey(&["import", "winhotkey", "--dry-run", "--json"]) })
+                .await;
+            let n = r.ok().and_then(|t| {
+                serde_json::from_str::<serde_json::Value>(t.trim())
+                    .ok()?
+                    .get("new")?
+                    .as_u64()
+            });
+            let _ = this.update(cx, |this, cx| {
+                this.winhotkey_found = n.map(|n| n as usize);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn import_winhotkey(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let r = cx
+                .background_executor()
+                .spawn(async { win::rkey(&["import", "winhotkey", "--json"]) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let added = r
+                    .as_ref()
+                    .ok()
+                    .and_then(|t| serde_json::from_str::<serde_json::Value>(t.trim()).ok())
+                    .and_then(|v| v.get("added").and_then(|a| a.as_array()).map(|a| a.len()))
+                    .unwrap_or(0);
+                this.reload(cx);
+                this.winhotkey_found = Some(0);
+                let msg = match r {
+                    Err(e) => e,
+                    Ok(_) if added == 0 => "Nothing new to import.".into(),
+                    Ok(_) => format!("Imported {added} hotkeys from WinHotKey."),
+                };
+                this.show_toast(msg, None, cx);
+            });
+        })
+        .detach();
+    }
+
+    // ---------- config ----------
+
+    pub fn reload(&mut self, cx: &mut Context<Self>) {
+        let (cfg, err) = read_config(&self.dir);
+        self.cfg = cfg;
+        self.load_error = err;
+        cx.notify();
+    }
+
+    pub fn save(&mut self, cx: &mut Context<Self>) {
+        let path = self.dir.join(CONFIG_FILE);
+        if let Err(e) = paths::save_atomic(&path, &self.cfg.to_toml()) {
+            self.show_toast(format!("Couldn't save {}: {e}", path.display()), None, cx);
+        }
+        // The daemon reloads on its own when the file changes.
+        cx.notify();
+    }
+
+    pub fn show_toast(
+        &mut self,
+        text: impl Into<SharedString>,
+        undo: Option<(usize, Hotkey)>,
+        cx: &mut Context<Self>,
+    ) {
+        self.toast_seq += 1;
+        let seq = self.toast_seq;
+        self.toast = Some(Toast {
+            text: text.into(),
+            undo,
+            seq,
+        });
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(4500))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.toast.as_ref().is_some_and(|t| t.seq == seq) {
+                    this.toast = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn selected_index(&self) -> Option<usize> {
+        let id = self.selected.as_ref()?;
+        self.cfg.hotkeys.iter().position(|h| &h.id == id)
+    }
+
+    fn visible(&self) -> Vec<usize> {
+        let q = self.query.trim().to_lowercase();
+        self.cfg
+            .hotkeys
+            .iter()
+            .enumerate()
+            .filter(|(_, h)| {
+                q.is_empty()
+                    || format!(
+                        "{} {} {} {}",
+                        h.display_name(),
+                        h.keys,
+                        h.action.kind().short(),
+                        h.action.target()
+                    )
+                    .to_lowercase()
+                    .contains(&q)
+            })
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    pub fn toggle(&mut self, i: usize, cx: &mut Context<Self>) {
+        if let Some(h) = self.cfg.hotkeys.get_mut(i) {
+            h.enabled = !h.enabled;
+            let msg = format!(
+                "{} is {}.",
+                h.display_name(),
+                if h.enabled { "on" } else { "off" }
+            );
+            self.save(cx);
+            self.show_toast(msg, None, cx);
+        }
+    }
+
+    pub fn remove(&mut self, i: usize, cx: &mut Context<Self>) {
+        if i >= self.cfg.hotkeys.len() {
+            return;
+        }
+        let h = self.cfg.hotkeys.remove(i);
+        self.selected = self
+            .cfg
+            .hotkeys
+            .get(i)
+            .or(self.cfg.hotkeys.last())
+            .map(|h| h.id.clone());
+        self.editor = None;
+        self.save(cx);
+        let name = h.display_name();
+        self.show_toast(format!("Removed {name}."), Some((i, h)), cx);
+    }
+
+    fn undo(&mut self, cx: &mut Context<Self>) {
+        if let Some(Toast {
+            undo: Some((i, h)), ..
+        }) = self.toast.take()
+        {
+            let i = i.min(self.cfg.hotkeys.len());
+            self.selected = Some(h.id.clone());
+            self.cfg.hotkeys.insert(i, h);
+            self.save(cx);
+        }
+        cx.notify();
+    }
+
+    pub fn open_editor(
+        &mut self,
+        index: Option<usize>,
+        preset: Option<Chord>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let h = index.and_then(|i| self.cfg.hotkeys.get(i)).cloned();
+        if let Some(h) = &h {
+            self.selected = Some(h.id.clone());
+        }
+        self.settings_open = false;
+        self.editor = Some(Editor::new(h.as_ref(), preset, window, cx));
+        if let Some(e) = &self.editor {
+            if index.is_none() && preset.is_none() {
+                window.focus(&e.recorder);
+            } else {
+                window.focus(&self.overlay_focus);
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn close_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.editor = None;
+        self.settings_open = false;
+        window.focus(&self.list_focus);
+        cx.notify();
+    }
+
+    /// The editor's verdict: the clash check, plus what the daemon found when
+    /// it tried to register these same keys for the hotkey being edited.
+    pub fn live_verdict(&self, chord: Option<Chord>, original: Option<&str>) -> Verdict {
+        let v = conflict::check(chord, &[], &self.cfg, original);
+        if let (Some(id), Some(c)) = (original, chord)
+            && self.running
+            && self.cfg.get(id).is_some_and(|h| h.keys == c && h.enabled)
+            && self.status.as_ref().and_then(|s| s.state_of(id)) == Some(RegState::Taken)
+            && v.level() != Level::Bad
+        {
+            return Verdict::TakenElsewhere;
+        }
+        v
+    }
+
+    /// The verdict for a saved hotkey's row, including what the daemon
+    /// found when it tried to register it.
+    fn row_verdict(&self, h: &Hotkey) -> Verdict {
+        if h.enabled
+            && self.running
+            && self.status.as_ref().and_then(|s| s.state_of(&h.id)) == Some(RegState::Taken)
+        {
+            return Verdict::TakenElsewhere;
+        }
+        conflict::check_saved(h, &self.cfg)
+    }
+}
+
+// ---------- pieces shared with the editor ----------
+
+pub fn keycap(label: AnyElement, p: &Palette, dim: bool) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .min_w(px(24.))
+        .h(px(22.))
+        .px(px(6.))
+        .rounded(px(5.))
+        .border_1()
+        .border_b_2()
+        .border_color(if dim { p.keycap_line } else { p.keycap_edge })
+        .when(!dim, |d| d.bg(p.keycap))
+        .text_size(px(12.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(if dim { p.faint } else { p.text })
+        .child(label)
+}
+
+pub fn keycaps(chord: &Chord, p: &Palette, dim: bool) -> Div {
+    h_flex()
+        .gap(px(4.))
+        .children(chord.parts().into_iter().map(|part| {
+            let label: AnyElement = match part {
+                "Win" => svg()
+                    .path("icons/rkey-win.svg")
+                    .size(px(11.))
+                    .text_color(if dim { p.faint } else { p.text })
+                    .into_any_element(),
+                "Left" => "←".into_any_element(),
+                "Right" => "→".into_any_element(),
+                "Up" => "↑".into_any_element(),
+                "Down" => "↓".into_any_element(),
+                other => other.into_any_element(),
+            };
+            keycap(label, p, dim)
+        }))
+}
+
+pub fn action_icon(kind: rkey_core::config::ActionKind) -> Icon {
+    use rkey_core::config::ActionKind as K;
+    match kind {
+        K::Launch => own_icon("app"),
+        K::OpenFile => Icon::new(IconName::File),
+        K::OpenFolder => Icon::new(IconName::Folder),
+        K::OpenUrl => Icon::new(IconName::Globe),
+        K::TypeText => own_icon("text"),
+        K::Window => own_icon("window"),
+        K::Run => Icon::new(IconName::SquareTerminal),
+        K::Media => own_icon("volume"),
+        K::Desktop => own_icon("desktop"),
+    }
+}
+
+fn level_color(level: Level, p: &Palette) -> Hsla {
+    match level {
+        Level::Bad => p.bad,
+        Level::Warn => p.warn,
+        Level::Ok => p.ok,
+        Level::None => p.faint,
+    }
+}
+
+// ---------- rendering ----------
+
+const KB_ROWS: [&[&str]; 5] = [
+    &[
+        "Esc", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
+    ],
+    &["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "="],
+    &["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "[", "]"],
+    &["A", "S", "D", "F", "G", "H", "J", "K", "L", ";", "'"],
+    &["Z", "X", "C", "V", "B", "N", "M", ",", ".", "/", "Up"],
+];
+
+const LAYERS: [(&str, Mods); 8] = [
+    ("Win", Mods::WIN),
+    ("Win + Alt", Mods::from_bits(5)),
+    ("Win + Shift", Mods::from_bits(9)),
+    ("Win + Ctrl", Mods::from_bits(3)),
+    ("Ctrl", Mods::CTRL),
+    ("Ctrl + Alt", Mods::from_bits(6)),
+    ("Ctrl + Shift", Mods::from_bits(10)),
+    ("Alt", Mods::ALT),
+];
+
+impl SettingsApp {
+    fn render_title_bar(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let paused = self.status.as_ref().is_some_and(|s| s.paused);
+        let (label, dot) = match (self.running, paused) {
+            (false, _) => ("Not running", p.faint),
+            (true, true) => ("Paused", p.faint),
+            (true, false) => ("Running", p.ok),
+        };
+        let tip = match (self.running, paused) {
+            (false, _) => "Start rKey's hotkeys",
+            (true, true) => "Turn hotkeys back on",
+            (true, false) => "Pause all hotkeys",
+        };
+        TitleBar::new().child(
+            h_flex()
+                .flex_1()
+                .justify_between()
+                .pr_2()
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .child(img("images/rkey.svg").size(px(16.)))
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child("rKey")),
+                )
+                .child(
+                    h_flex()
+                        .id("daemon-pill")
+                        .gap(px(6.))
+                        .px(px(10.))
+                        .py(px(2.))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(p.line)
+                        .bg(p.raised)
+                        .text_size(px(12.))
+                        .text_color(p.muted)
+                        .cursor_pointer()
+                        .hover(|s| s.text_color(p.text))
+                        .child(div().size(px(7.)).rounded_full().bg(dot))
+                        .child(label)
+                        .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if !this.running {
+                                win::start_daemon();
+                            } else {
+                                win::send_to_daemon(if paused { "resume" } else { "pause" });
+                            }
+                            cx.notify();
+                        })),
+                ),
+        )
+    }
+
+    fn render_toolbar(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let has_sel = self.view == ViewMode::List && self.selected_index().is_some();
+        h_flex()
+            .px_3()
+            .py_2()
+            .gap_1()
+            .bg(p.panel)
+            .border_b_1()
+            .border_color(p.line)
+            .child(
+                Button::new("new")
+                    .primary()
+                    .small()
+                    .icon(IconName::Plus)
+                    .label("New hotkey")
+                    .tooltip("New hotkey (Ctrl+N)")
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.open_editor(None, None, window, cx)),
+                    ),
+            )
+            .child(
+                Button::new("edit")
+                    .ghost()
+                    .small()
+                    .icon(own_icon("edit"))
+                    .tooltip("Edit (Enter)")
+                    .disabled(!has_sel)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        let i = this.selected_index();
+                        if i.is_some() {
+                            this.open_editor(i, None, window, cx);
+                        }
+                    })),
+            )
+            .child(
+                Button::new("remove")
+                    .ghost()
+                    .small()
+                    .icon(own_icon("trash"))
+                    .tooltip("Remove (Delete)")
+                    .disabled(!has_sel)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(i) = this.selected_index() {
+                            this.remove(i, cx);
+                        }
+                    })),
+            )
+            .child(div().flex_1())
+            .child(
+                div().w(px(220.)).child(
+                    Input::new(&self.search)
+                        .small()
+                        .prefix(Icon::new(IconName::Search).small()),
+                ),
+            )
+            .child(
+                h_flex()
+                    .ml_1()
+                    .p(px(2.))
+                    .gap(px(2.))
+                    .rounded(px(7.))
+                    .border_1()
+                    .border_color(p.line)
+                    .child(
+                        Button::new("view-list")
+                            .ghost()
+                            .small()
+                            .icon(own_icon("list"))
+                            .tooltip("List")
+                            .selected(self.view == ViewMode::List)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.view = ViewMode::List;
+                                window.focus(&this.list_focus);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("view-keyboard")
+                            .ghost()
+                            .small()
+                            .icon(own_icon("keyboard"))
+                            .tooltip("Keyboard: see what's free")
+                            .selected(self.view == ViewMode::Keyboard)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.view = ViewMode::Keyboard;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(
+                Button::new("settings")
+                    .ghost()
+                    .small()
+                    .icon(IconName::Settings)
+                    .tooltip("Settings (Ctrl+,)")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.editor = None;
+                        this.settings_open = true;
+                        window.focus(&this.overlay_focus);
+                        cx.notify();
+                    })),
+            )
+    }
+
+    fn render_list(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let head = |s: &'static str| {
+            div()
+                .text_size(px(12.))
+                .text_color(p.faint)
+                .font_weight(FontWeight::MEDIUM)
+                .child(s)
+        };
+        let header = h_flex()
+            .h(px(32.))
+            .px_4()
+            .gap_3()
+            .border_b_1()
+            .border_color(p.line)
+            .child(head("Hotkey").w(px(210.)).flex_none())
+            .child(head("Name").w(relative(0.26)).flex_none())
+            .child(head("Action").w(px(150.)).flex_none())
+            .child(head("Target").flex_1())
+            .child(head("On").w(px(40.)).flex_none());
+
+        let visible = self.visible();
+        let rows = visible
+            .iter()
+            .map(|&i| self.render_row(i, p, cx).into_any_element())
+            .collect::<Vec<_>>();
+        let empty = visible.is_empty().then(|| {
+            let text = if self.query.is_empty() {
+                "No hotkeys yet. Choose New hotkey to add one, or import them from WinHotKey in Settings.".to_string()
+            } else {
+                format!("Nothing matches \u{201C}{}\u{201D}.", self.query)
+            };
+            div().p_8().text_color(p.faint).child(text)
+        });
+
+        let q = self.query.trim().to_lowercase();
+        let builtin: Vec<_> = if self.cfg.settings.show_builtin {
+            builtins()
+                .into_iter()
+                .filter(|b| {
+                    q.is_empty()
+                        || format!("{} {}", b.name, b.chord)
+                            .to_lowercase()
+                            .contains(&q)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let open = self.builtin_open || !q.is_empty();
+        let builtin_count = builtin.len();
+        let builtin_rows = if open {
+            builtin
+                .iter()
+                .map(|b| {
+                    h_flex()
+                        .h(px(38.))
+                        .px_4()
+                        .gap_3()
+                        .border_b_1()
+                        .border_color(p.line)
+                        .text_color(p.faint)
+                        .child(
+                            h_flex()
+                                .w(px(210.))
+                                .flex_none()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .size(px(26.))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .child(
+                                            svg()
+                                                .path("icons/rkey-win.svg")
+                                                .size(px(12.))
+                                                .text_color(p.faint),
+                                        ),
+                                )
+                                .child(keycaps(&b.chord, p, true)),
+                        )
+                        .child(div().w(relative(0.26)).flex_none().truncate().child(b.name))
+                        .child(div().w(px(150.)).flex_none().child("Windows"))
+                        .child(div().flex_1())
+                        .child(
+                            div()
+                                .w(px(40.))
+                                .flex_none()
+                                .child(own_icon("lock").small().text_color(p.faint)),
+                        )
+                        .into_any_element()
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+
+        v_flex()
+            .id("hotkey-list")
+            .key_context("HotkeyList")
+            .track_focus(&self.list_focus)
+            .on_action(cx.listener(|this, _: &EditSelected, window, cx| {
+                if let Some(i) = this.selected_index() {
+                    this.open_editor(Some(i), None, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &RemoveSelected, _, cx| {
+                if let Some(i) = this.selected_index() {
+                    this.remove(i, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ToggleSelected, _, cx| {
+                if let Some(i) = this.selected_index() {
+                    this.toggle(i, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_selection(1, cx)))
+            .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.move_selection(-1, cx)))
+            .size_full()
+            .overflow_y_scroll()
+            .child(header)
+            .children(rows)
+            .children(empty)
+            .when(builtin_count > 0, |d| {
+                d.child(
+                    h_flex()
+                        .id("builtin-toggle")
+                        .h(px(34.))
+                        .px_4()
+                        .gap_2()
+                        .bg(p.panel)
+                        .border_b_1()
+                        .border_color(p.line)
+                        .text_size(px(12.))
+                        .text_color(p.faint)
+                        .cursor_pointer()
+                        .hover(|s| s.text_color(p.text))
+                        .child(
+                            Icon::new(if open {
+                                IconName::ChevronDown
+                            } else {
+                                IconName::ChevronRight
+                            })
+                            .xsmall(),
+                        )
+                        .child(format!("Built into Windows ({builtin_count})"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.builtin_open = !this.builtin_open;
+                            cx.notify();
+                        })),
+                )
+                .children(builtin_rows)
+            })
+    }
+
+    fn move_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let vis = self.visible();
+        if vis.is_empty() {
+            return;
+        }
+        let cur = self
+            .selected_index()
+            .and_then(|i| vis.iter().position(|&v| v == i));
+        let next = match cur {
+            Some(c) => (c as isize + delta).clamp(0, vis.len() as isize - 1) as usize,
+            None => 0,
+        };
+        self.selected = Some(self.cfg.hotkeys[vis[next]].id.clone());
+        cx.notify();
+    }
+
+    fn render_row(&self, i: usize, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let h = &self.cfg.hotkeys[i];
+        let selected = self.selected.as_deref() == Some(h.id.as_str());
+        let verdict = self.row_verdict(h);
+        let flag = h.enabled && verdict.flags_row();
+        let kind = h.action.kind();
+        let target = h.action.target();
+        let mono = matches!(
+            kind,
+            rkey_core::config::ActionKind::Launch
+                | rkey_core::config::ActionKind::OpenFile
+                | rkey_core::config::ActionKind::OpenFolder
+                | rkey_core::config::ActionKind::OpenUrl
+                | rkey_core::config::ActionKind::Run
+                | rkey_core::config::ActionKind::TypeText
+        );
+        let id = h.id.clone();
+        let msg: SharedString = verdict.message().into();
+        let lvl = level_color(verdict.level(), p);
+        let dim = !h.enabled;
+        h_flex()
+            .id(SharedString::from(format!("row-{}", h.id)))
+            .h(px(46.))
+            .px_4()
+            .gap_3()
+            .border_b_1()
+            .border_color(p.line)
+            .when(selected, |d| d.bg(p.sel))
+            .when(!selected, |d| d.hover(|s| s.bg(p.hover)))
+            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                this.selected = Some(id.clone());
+                window.focus(&this.list_focus);
+                if e.click_count() >= 2 {
+                    let i = this.selected_index();
+                    this.open_editor(i, None, window, cx);
+                }
+                cx.notify();
+            }))
+            .child(
+                h_flex()
+                    .w(px(210.))
+                    .flex_none()
+                    .gap_2()
+                    .child(
+                        div()
+                            .size(px(26.))
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(6.))
+                            .bg(p.panel)
+                            .border_1()
+                            .border_color(p.line)
+                            .child(action_icon(kind).small().text_color(p.muted)),
+                    )
+                    .child(keycaps(&h.keys, p, dim)),
+            )
+            .child(
+                h_flex()
+                    .w(relative(0.26))
+                    .flex_none()
+                    .min_w_0()
+                    .gap_2()
+                    .child(
+                        div()
+                            .truncate()
+                            .font_weight(FontWeight::MEDIUM)
+                            .when(dim, |d| d.text_color(p.faint))
+                            .child(h.display_name()),
+                    )
+                    .when(flag, |d| {
+                        d.child(
+                            div()
+                                .id(SharedString::from(format!("warn-{}", h.id)))
+                                .flex_none()
+                                .p(px(2.))
+                                .rounded(px(4.))
+                                .hover(|s| s.bg(lvl.opacity(0.15)))
+                                .child(Icon::new(IconName::TriangleAlert).small().text_color(lvl))
+                                .tooltip(move |window, cx| {
+                                    Tooltip::new(msg.clone()).build(window, cx)
+                                }),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .w(px(150.))
+                    .flex_none()
+                    .truncate()
+                    .text_color(if dim { p.faint } else { p.muted })
+                    .child(kind.short()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(p.faint)
+                    .when(mono, |d| d.font_family("Cascadia Mono").text_size(px(12.)))
+                    .child(target),
+            )
+            .child(
+                div().w(px(40.)).flex_none().child(
+                    Switch::new(SharedString::from(format!("on-{}", h.id)))
+                        .checked(h.enabled)
+                        .small()
+                        .on_click(cx.listener(move |this, _: &bool, _, cx| this.toggle(i, cx))),
+                ),
+            )
+    }
+
+    fn render_keyboard(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let layer = self.layer;
+        let held = |name: &str| match name {
+            "Win" => layer.contains(Mods::WIN),
+            "Ctrl" => layer.contains(Mods::CTRL),
+            "Alt" => layer.contains(Mods::ALT),
+            "Shift" => layer.contains(Mods::SHIFT),
+            _ => false,
+        };
+        let builtin = builtins();
+        let key = |name: &'static str, cx: &mut Context<Self>| -> AnyElement {
+            let Some(vk) = key_from_name(name) else {
+                return div().into_any_element();
+            };
+            let chord = Chord::new(layer, vk);
+            let mine = self.cfg.hotkeys.iter().position(|h| h.keys == chord);
+            let windows = builtin.iter().find(|b| b.chord == chord).map(|b| b.name);
+            let (bg, fg, sub, edge) = match (mine, windows) {
+                (Some(i), _) => (
+                    p.accent,
+                    p.on_accent,
+                    self.cfg.hotkeys[i].display_name(),
+                    p.accent,
+                ),
+                (None, Some(w)) => (p.res, p.res_ink, w.to_string(), p.keycap_line),
+                (None, None) => (p.keycap, p.text, String::new(), p.keycap_edge),
+            };
+            let tip: SharedString = format!(
+                "{}: {}",
+                chord.parts().join(" + "),
+                match (mine, windows) {
+                    (Some(_), _) => format!("{sub}. Click to edit."),
+                    (None, Some(w)) => format!("Windows uses it for {w}. Click to take it over."),
+                    (None, None) => "free. Click to bind it.".into(),
+                }
+            )
+            .into();
+            let legend = match name {
+                "Up" => "↑",
+                other => other,
+            };
+            v_flex()
+                .id(SharedString::from(format!("k-{name}")))
+                .flex_1()
+                .min_w_0()
+                .h(px(52.))
+                .p(px(6.))
+                .justify_between()
+                .rounded(px(7.))
+                .bg(bg)
+                .text_color(fg)
+                .border_1()
+                .border_b_2()
+                .border_color(edge)
+                .cursor_pointer()
+                .hover(|s| s.opacity(0.88))
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(legend),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .text_size(px(10.))
+                        .line_height(px(12.))
+                        .truncate()
+                        .child(sub),
+                )
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .on_click(cx.listener(move |this, _, window, cx| match mine {
+                    Some(i) => this.open_editor(Some(i), None, window, cx),
+                    None => this.open_editor(None, Some(chord), window, cx),
+                }))
+                .into_any_element()
+        };
+        let modkey = |name: &'static str, grow: f32| -> AnyElement {
+            let on = held(name);
+            div()
+                .flex_grow()
+                .flex_basis(relative(0.))
+                .min_w(px(40. * grow))
+                .h(px(52.))
+                .p(px(6.))
+                .rounded(px(7.))
+                .text_size(px(12.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .when(on, |d| d.bg(p.text).text_color(p.bg))
+                .when(!on, |d| {
+                    d.border_1().border_color(p.keycap_line).text_color(p.faint)
+                })
+                .child(name)
+                .into_any_element()
+        };
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for (r, keys) in KB_ROWS.iter().enumerate() {
+            let mut row = h_flex().gap(px(6.));
+            match r {
+                2 => row = row.child(modkey("Tab", 1.5)),
+                3 => row = row.child(modkey("Caps", 1.8)),
+                4 => row = row.child(modkey("Shift", 2.2)),
+                _ => {}
+            }
+            for k in keys.iter() {
+                row = row.child(key(k, cx));
+            }
+            rows.push(row.into_any_element());
+        }
+        rows.push(
+            h_flex()
+                .gap(px(6.))
+                .child(modkey("Ctrl", 1.5))
+                .child(modkey("Win", 1.5))
+                .child(modkey("Alt", 1.5))
+                .child(
+                    div()
+                        .flex_grow()
+                        .min_w(px(220.))
+                        .h(px(52.))
+                        .rounded(px(7.))
+                        .border_1()
+                        .border_color(p.keycap_line),
+                )
+                .child(key("Left", cx))
+                .child(key("Down", cx))
+                .child(key("Right", cx))
+                .into_any_element(),
+        );
+        let count = |m: Mods| self.cfg.hotkeys.iter().filter(|h| h.keys.mods == m).count();
+        v_flex()
+            .id("keyboard-view")
+            .size_full()
+            .overflow_y_scroll()
+            .p_4()
+            .gap_3()
+            .child(
+                h_flex()
+                    .gap(px(6.))
+                    .flex_wrap()
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(p.faint)
+                            .mr_1()
+                            .child("Holding"),
+                    )
+                    .children(LAYERS.iter().map(|(label, m)| {
+                        let m = *m;
+                        Button::new(SharedString::from(format!("layer-{label}")))
+                            .small()
+                            .outline()
+                            .selected(layer == m)
+                            .label(format!("{label}  {}", count(m)))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.layer = m;
+                                cx.notify();
+                            }))
+                    })),
+            )
+            .child(
+                v_flex()
+                    .gap(px(6.))
+                    .p_3()
+                    .max_w(px(940.))
+                    .rounded(px(10.))
+                    .bg(p.panel)
+                    .border_1()
+                    .border_color(p.line)
+                    .children(rows),
+            )
+            .child(
+                h_flex()
+                    .gap_4()
+                    .text_size(px(12.))
+                    .text_color(p.faint)
+                    .child(legend(p.accent, "Yours: click to edit", p))
+                    .child(legend(p.res, "Windows uses it: click to take it over", p))
+                    .child(legend(p.keycap, "Free: click to bind", p)),
+            )
+    }
+
+    fn render_status(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let on = self.cfg.hotkeys.iter().filter(|h| h.enabled).count();
+        let paused = self.status.as_ref().is_some_and(|s| s.paused);
+        let mem = match (self.running, self.mem_kb) {
+            (true, Some(kb)) => format!(
+                "rkey.exe {:.1} MB, {:.0} % CPU",
+                kb as f64 / 1024.0,
+                self.cpu_pct
+            ),
+            (true, None) => "rkey.exe running".into(),
+            (false, _) => "rkey.exe isn't running".into(),
+        };
+        let startup = match self.startup.as_deref() {
+            Some("elevated") => "Starts at sign-in, works in admin windows",
+            Some("on") => "Starts at sign-in",
+            Some("off") => "Doesn\u{2019}t start at sign-in",
+            _ => "",
+        };
+        h_flex()
+            .h(px(28.))
+            .px_3()
+            .gap_4()
+            .bg(p.panel)
+            .border_t_1()
+            .border_color(p.line)
+            .text_size(px(12.))
+            .text_color(p.faint)
+            .child(mem)
+            .child(format!(
+                "{} of {} hotkeys on",
+                if paused { 0 } else { on },
+                self.cfg.hotkeys.len()
+            ))
+            .when_some(self.load_error.clone(), |d, e| {
+                d.child(div().text_color(p.bad).truncate().child(e))
+            })
+            .child(
+                div()
+                    .id("startup-link")
+                    .cursor_pointer()
+                    .hover(|s| s.text_color(p.text))
+                    .child(startup)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.editor = None;
+                        this.settings_open = true;
+                        window.focus(&this.overlay_focus);
+                        cx.notify();
+                    })),
+            )
+    }
+
+    fn render_settings(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let row = |title: &'static str, help: &'static str, control: AnyElement| {
+            h_flex()
+                .gap_4()
+                .justify_between()
+                .child(
+                    v_flex()
+                        .min_w_0()
+                        .child(div().font_weight(FontWeight::MEDIUM).child(title))
+                        .when(!help.is_empty(), |d| {
+                            d.child(div().text_size(px(12.)).text_color(p.faint).child(help))
+                        }),
+                )
+                .child(div().flex_none().child(control))
+        };
+        let section =
+            |title: &'static str| div().font_weight(FontWeight::SEMIBOLD).mt_2().child(title);
+        let startup = self.startup.as_deref();
+        let starts = matches!(startup, Some("on" | "elevated"));
+        let elevated = startup == Some("elevated");
+        let busy = self.startup_busy;
+        let mode = self.cfg.settings.theme;
+        let mode_btn = |label: &'static str, m: ThemeMode, cx: &mut Context<Self>| {
+            Button::new(SharedString::from(format!("mode-{label}")))
+                .small()
+                .outline()
+                .selected(mode == m)
+                .label(label)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.cfg.settings.theme = m;
+                    theme::apply(m, window, cx);
+                    this.save(cx);
+                }))
+        };
+        let found = self.winhotkey_found;
+        let dir = self.dir.clone();
+        v_flex()
+            .gap_3()
+            .child(section("Startup"))
+            .child(row(
+                "Start rKey when I sign in",
+                "rkey.exe waits in the background, using about 2 MB and no CPU.",
+                Switch::new("s-startup")
+                    .checked(starts)
+                    .disabled(busy)
+                    .on_click(cx.listener(move |this, _: &bool, _, cx| {
+                        this.set_startup(if starts { &["startup", "disable"] } else { &["startup", "enable"] }, cx)
+                    }))
+                    .into_any_element(),
+            ))
+            .child(row(
+                "Work in admin windows too",
+                "Windows stops normal apps from typing into admin windows. This starts rKey with admin rights through Task Scheduler, so Windows asks once now, never at sign-in.",
+                Switch::new("s-elevated")
+                    .checked(elevated)
+                    .disabled(busy || !starts)
+                    .on_click(cx.listener(move |this, _: &bool, _, cx| {
+                        this.set_startup(
+                            if elevated { &["startup", "enable"] } else { &["startup", "enable", "--elevated"] },
+                            cx,
+                        )
+                    }))
+                    .into_any_element(),
+            ))
+            .child(section("Appearance"))
+            .child(row(
+                "Mode",
+                "System follows Windows and switches when it does.",
+                h_flex()
+                    .gap_1()
+                    .child(mode_btn("System", ThemeMode::System, cx))
+                    .child(mode_btn("Light", ThemeMode::Light, cx))
+                    .child(mode_btn("Dark", ThemeMode::Dark, cx))
+                    .into_any_element(),
+            ))
+            .child(row(
+                "Show Windows' own shortcuts in the list",
+                "",
+                Switch::new("s-builtin")
+                    .checked(self.cfg.settings.show_builtin)
+                    .on_click(cx.listener(|this, _: &bool, _, cx| {
+                        this.cfg.settings.show_builtin = !this.cfg.settings.show_builtin;
+                        this.save(cx);
+                    }))
+                    .into_any_element(),
+            ))
+            .child(section("WinHotKey"))
+            .child(match found {
+                Some(n) if n > 0 => row(
+                    "Import from WinHotKey",
+                    "Copies your WinHotKey hotkeys into rKey. Then turn off WinHotKey's \u{201C}Run on Windows startup\u{201D} so the two don't fight over the same keys.",
+                    Button::new("import")
+                        .primary()
+                        .small()
+                        .label(format!("Import {n} hotkeys"))
+                        .on_click(cx.listener(|this, _, _, cx| this.import_winhotkey(cx)))
+                        .into_any_element(),
+                ),
+                Some(_) => row("Nothing to import", "Every WinHotKey hotkey is already in rKey.", div().into_any_element()),
+                None => row("WinHotKey not found", "There are no WinHotKey hotkeys for this user.", div().into_any_element()),
+            })
+            .child(section("Config file"))
+            .child(row(
+                "config.toml",
+                "rKey reloads it the moment it changes, so you can edit it by hand too.",
+                Button::new("open-folder")
+                    .small()
+                    .outline()
+                    .icon(IconName::FolderOpen)
+                    .label("Open folder")
+                    .on_click(move |_, _, _| {
+                        let _ = std::process::Command::new("explorer.exe").arg(&dir).spawn();
+                    })
+                    .into_any_element(),
+            ))
+    }
+
+    fn render_overlay(
+        &mut self,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let (title, body, width): (&str, AnyElement, f32) = if self.editor.is_some() {
+            let new = self
+                .editor
+                .as_ref()
+                .is_some_and(|e| e.original_id.is_none());
+            (
+                if new { "New hotkey" } else { "Edit hotkey" },
+                self.render_editor(p, window, cx).into_any_element(),
+                480.,
+            )
+        } else if self.settings_open {
+            (
+                "Settings",
+                self.render_settings(p, cx).into_any_element(),
+                560.,
+            )
+        } else {
+            return None;
+        };
+        let footer = if self.editor.is_some() {
+            self.render_editor_footer(p, cx).into_any_element()
+        } else {
+            h_flex()
+                .justify_end()
+                .child(
+                    Button::new("done")
+                        .primary()
+                        .small()
+                        .label("Done")
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.close_overlay(window, cx)),
+                        ),
+                )
+                .into_any_element()
+        };
+        Some(
+            div()
+                .id("scrim")
+                .absolute()
+                .inset_0()
+                .bg(p.scrim)
+                .flex()
+                .items_center()
+                .justify_center()
+                .occlude()
+                .on_click(cx.listener(|_, _, _, _| {}))
+                .child(
+                    v_flex()
+                        .id("dialog")
+                        .key_context("RKeyOverlay")
+                        .track_focus(&self.overlay_focus)
+                        .on_action(cx.listener(|this, _: &CloseOverlay, window, cx| {
+                            this.close_overlay(window, cx)
+                        }))
+                        .on_action(cx.listener(|this, _: &SaveEditor, window, cx| {
+                            if this.editor.is_some() {
+                                this.save_editor(window, cx);
+                            }
+                        }))
+                        .w(px(width))
+                        .max_h(relative(0.92))
+                        .bg(p.raised)
+                        .rounded(px(10.))
+                        .border_1()
+                        .border_color(p.line)
+                        .shadow_lg()
+                        .on_click(|_, _, cx| cx.stop_propagation())
+                        .child(
+                            h_flex()
+                                .px_4()
+                                .pt_4()
+                                .pb_2()
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .text_size(px(16.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(title),
+                                )
+                                .child(
+                                    Button::new("close-dialog")
+                                        .ghost()
+                                        .xsmall()
+                                        .icon(IconName::Close)
+                                        .tooltip("Close (Esc)")
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.close_overlay(window, cx)
+                                        })),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .id("dialog-body")
+                                .flex_1()
+                                .min_h_0()
+                                .overflow_y_scroll()
+                                .px_4()
+                                .pb_4()
+                                .child(body),
+                        )
+                        .child(
+                            div()
+                                .px_4()
+                                .py_3()
+                                .border_t_1()
+                                .border_color(p.line)
+                                .child(footer),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn render_toast(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let t = self.toast.as_ref()?;
+        Some(
+            div()
+                .absolute()
+                .bottom(px(40.))
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(
+                    h_flex()
+                        .gap_3()
+                        .pl_4()
+                        .pr_2()
+                        .py_2()
+                        .rounded(px(8.))
+                        .bg(p.text)
+                        .text_color(p.bg)
+                        .text_size(px(12.5))
+                        .shadow_lg()
+                        .child(t.text.clone())
+                        .when(t.undo.is_some(), |d| {
+                            d.child(
+                                div()
+                                    .id("undo")
+                                    .px_2()
+                                    .py_1()
+                                    .rounded(px(5.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .underline()
+                                    .cursor_pointer()
+                                    .child("Undo")
+                                    .on_click(cx.listener(|this, _, _, cx| this.undo(cx))),
+                            )
+                        }),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
+fn legend(color: Hsla, text: &'static str, p: &Palette) -> impl IntoElement {
+    h_flex()
+        .gap(px(6.))
+        .child(
+            div()
+                .size(px(12.))
+                .rounded(px(3.))
+                .bg(color)
+                .border_1()
+                .border_color(p.keycap_line),
+        )
+        .child(text)
+}
+
+impl Focusable for SettingsApp {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for SettingsApp {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = theme::get(cx);
+        let body = match self.view {
+            ViewMode::List => self.render_list(&p, cx).into_any_element(),
+            ViewMode::Keyboard => self.render_keyboard(&p, cx).into_any_element(),
+        };
+        let overlay = self.render_overlay(&p, window, cx);
+        let toast = self.render_toast(&p, cx);
+        v_flex()
+            .key_context("RKey")
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &NewHotkey, window, cx| {
+                this.open_editor(None, None, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
+                this.search.update(cx, |s, cx| s.focus(window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
+                this.editor = None;
+                this.settings_open = true;
+                window.focus(&this.overlay_focus);
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ReloadConfig, _, cx| {
+                this.reload(cx);
+                win::send_to_daemon("reload");
+                this.show_toast("Reloaded config.toml.", None, cx);
+            }))
+            .size_full()
+            .bg(p.bg)
+            .text_color(p.text)
+            .text_size(px(13.))
+            .font_family("Segoe UI")
+            .child(self.render_title_bar(&p, cx))
+            // Dialogs and the toast cover everything below the title bar, never
+            // the bar itself, so the window can always be dragged, snapped or
+            // moved to another monitor.
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        v_flex()
+                            .size_full()
+                            .child(self.render_toolbar(&p, cx))
+                            .child(div().flex_1().min_h_0().child(body))
+                            .child(self.render_status(&p, cx)),
+                    )
+                    .children(overlay)
+                    .children(toast),
+            )
+    }
+}
