@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { RELEASE, SITE, PERF, CLI, STARTS, FROM_WINHOTKEY, AND_MORE, mb, type Asset } from "./content";
 import { Mark, GitHub, ArrowRight, Download, Copy, Check, WinKey } from "./components/Icons";
 import { useDownload, useSystem } from "./download";
+import { AppSwitcher } from "./components/AppSwitcher";
 
 function Nav() {
   const [scrolled, setScrolled] = useState(false);
@@ -14,9 +15,12 @@ function Nav() {
   return (
     <header className="nav" data-scrolled={scrolled}>
       <div className="nav-inner">
-        <a className="brand" href="#top" aria-label="rKey, back to top">
-          <Mark /> <span>rKey</span>
-        </a>
+        <div className="brand-group">
+          <a className="brand" href="#top" aria-label="rKey, back to top">
+            <Mark /> <span>rKey</span>
+          </a>
+          <AppSwitcher current="rkey" />
+        </div>
         <nav aria-label="Sections" className="nav-links">
           <a href="#features">Features</a>
           <a href="#light">How light</a>
