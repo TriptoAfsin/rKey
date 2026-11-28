@@ -1,0 +1,14 @@
+{
+  "label": "arm64",
+  "date": "2026-11-28",
+  "machine": "Cobalt 100, Microsoft Windows 11 Enterprise",
+  "daemon": {
+    "private_ws_kb": 296.0,
+    "private_kb": 2280.0,
+    "ws_kb": 796.0,
+    "cpu_pct": 0.0,
+    "handles": 146,
+    "threads": 2,
+    "exe_kb": 842.0
+  }
+}

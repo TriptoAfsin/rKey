@@ -1,0 +1,14 @@
+{
+  "label": "x64",
+  "date": "2026-11-28",
+  "machine": "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz, Microsoft Windows Server 2025 Datacenter",
+  "daemon": {
+    "private_ws_kb": 172.0,
+    "private_kb": 1804.0,
+    "ws_kb": 412.0,
+    "cpu_pct": 0.0,
+    "handles": 153,
+    "threads": 1,
+    "exe_kb": 909.0
+  }
+}
