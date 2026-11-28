@@ -25,7 +25,10 @@ function Check($ok, $what) {
   if ($ok) { "  ok    $what" } else { "  FAIL  $what"; $script:failed++ }
 }
 function Silent($exe, [string[]]$more = @()) {
-  $p = Start-Process $exe -ArgumentList (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') + $more) -Wait -PassThru
+  # Waits for setup only. (Start-Process -Wait also waits for every program
+  # setup starts, and rkey.exe keeps running.)
+  $p = [Diagnostics.Process]::Start($exe, ((@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') + $more) -join ' '))
+  if (-not $p.WaitForExit(300000)) { throw "$exe didn't finish in 5 minutes" }
   if ($p.ExitCode -ne 0) { throw "$exe exited with $($p.ExitCode)" }
 }
 function Mode($exe) { ((& $exe startup status --json | Out-String) | ConvertFrom-Json).startup }
