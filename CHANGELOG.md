@@ -4,6 +4,8 @@ All notable changes to rKey. The format follows [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-11-28
+
 ### Added
 
 - A CI job that installs rKey, updates an old per-user install in every startup mode, and uninstalls (`tools/test_installer.ps1`).
