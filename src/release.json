@@ -1,0 +1,32 @@
+{
+  "version": "0.1.6",
+  "date": "2026-11-28",
+  "page": "https://github.com/TriptoAfsin/rKey/releases/tag/v0.1.6",
+  "assets": {
+    "x64Setup": {
+      "name": "rKey_0.1.6_x64_setup.exe",
+      "url": "https://github.com/TriptoAfsin/rKey/releases/download/v0.1.6/rKey_0.1.6_x64_setup.exe",
+      "size": 5639711
+    },
+    "x64Portable": {
+      "name": "rKey_0.1.6_x64_portable.zip",
+      "url": "https://github.com/TriptoAfsin/rKey/releases/download/v0.1.6/rKey_0.1.6_x64_portable.zip",
+      "size": 5483635
+    },
+    "arm64Setup": {
+      "name": "rKey_0.1.6_arm64_setup.exe",
+      "url": "https://github.com/TriptoAfsin/rKey/releases/download/v0.1.6/rKey_0.1.6_arm64_setup.exe",
+      "size": 5354661
+    },
+    "arm64Portable": {
+      "name": "rKey_0.1.6_arm64_portable.zip",
+      "url": "https://github.com/TriptoAfsin/rKey/releases/download/v0.1.6/rKey_0.1.6_arm64_portable.zip",
+      "size": 5220384
+    },
+    "checksums": {
+      "name": "SHA256SUMS.txt",
+      "url": "https://github.com/TriptoAfsin/rKey/releases/download/v0.1.6/SHA256SUMS.txt",
+      "size": 374
+    }
+  }
+}

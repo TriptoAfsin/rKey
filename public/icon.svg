@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- rKey app icon: one keycap seen from above, its R ending in a spark.
+       Source of truth for every size; .ico/.png are generated from it. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3D6BFF"/>
+      <stop offset="1" stop-color="#2142C9"/>
+    </linearGradient>
+    <linearGradient id="cap" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E6EBF8"/>
+    </linearGradient>
+  </defs>
+  <!-- tile -->
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#tile)"/>
+  <!-- keycap skirt (the sides you see below the top face) -->
+  <rect x="44" y="52" width="168" height="164" rx="34" fill="#B9C4E6"/>
+  <!-- keycap top face -->
+  <rect x="54" y="42" width="148" height="146" rx="28" fill="url(#cap)"/>
+  <!-- R: stem and bowl -->
+  <path fill="#2142C9" fill-rule="evenodd"
+        d="M92 72 H140 A27 27 0 0 1 140 126 H114 V160 H92 Z
+           M114 91 H137 A8 8 0 0 1 137 107 H114 Z"/>
+  <!-- R's leg -->
+  <path fill="#2142C9" d="M116 120 H140 L168 160 H143 Z"/>
+  <!-- the spark: a key that just fired -->
+  <path fill="#FFB020" d="M176 54 L180.5 67.5 L194 72 L180.5 76.5 L176 90 L171.5 76.5 L158 72 L171.5 67.5 Z"/>
+</svg>

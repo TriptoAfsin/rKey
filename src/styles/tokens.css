@@ -1,0 +1,106 @@
+/* Hallmark · macrostructure: Keycap-Led (the shortcut is the hero) · tone: native, quiet · anchor hue: cobalt (the icon)
+ * theme: custom — the app's own light and dark tokens (rKey DESIGN.md on main), following the visitor's system
+ * nav: N5-style sticky bar with scroll border · footer: Ft5 statement
+ * Type: Segoe UI Variable from the system (DESIGN.md: system fonts only), Cascadia Mono bundled for code.
+ */
+:root {
+  color-scheme: light dark;
+
+  /* colour — DESIGN.md, light */
+  --color-paper: #fbfbfd;        /* bg */
+  --color-panel: #f3f4f8;        /* panel */
+  --color-card: #ffffff;         /* raised */
+  --color-elevated: #eef0f5;     /* hover */
+  --color-rule: #e3e5ec;         /* line */
+  --color-rule-strong: #d9dde6;  /* keycap-line */
+  --color-ink: #15171c;          /* text */
+  --color-muted: #555b69;        /* muted */
+  --color-subtle: #6b7180;       /* faint */
+  --color-accent: #2f5bea;       /* accent fallback, the icon's cobalt */
+  --color-accent-soft: color-mix(in oklab, #2f5bea 10%, transparent);
+  --color-on-accent: #ffffff;
+  --color-keycap: #ffffff;
+  --color-keycap-edge: #c9ced9;
+  --color-keycap-line: #d9dde6;
+  --color-spark: #e59400;        /* never text */
+  --color-ok: #1f9d63;
+  --color-warn: #a86a0b;
+  --color-bad: #c9302c;
+  --color-focus: var(--color-accent);
+  --color-scrim: color-mix(in oklab, #fbfbfd 94%, transparent);
+
+  --shadow-elev: 0 0 0 1px var(--color-keycap-line), 0 2px 0 var(--color-keycap-edge);
+  --shadow-float: 0 0 0 1px rgba(20, 22, 40, 0.06), 0 8px 24px rgba(20, 22, 40, 0.1);
+
+  /* type */
+  --font-sans: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+  --font-mono: "Cascadia Mono Variable", "Cascadia Mono", ui-monospace, Consolas, monospace;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: clamp(1.75rem, 1.2rem + 2vw, 2.5rem);
+  --text-3xl: clamp(2.25rem, 1.4rem + 3.4vw, 3.75rem);
+  --text-mega: clamp(2.75rem, 1.2rem + 5.6vw, 5.5rem);
+
+  /* space — 4 px grid */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+  --space-24: 6rem;
+  --space-32: 8rem;
+
+  --gutter: max(20px, env(safe-area-inset-left, 0px));
+  --gutter-r: max(20px, env(safe-area-inset-right, 0px));
+  --max: 1200px;
+
+  /* shape — DESIGN.md: 6 px controls, 8 px panels, 5 px keycaps */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-cap: 5px;
+
+  /* motion */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --dur-press: 140ms;
+  --dur-fast: 180ms;
+  --dur-base: 260ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* colour — DESIGN.md, dark */
+    --color-paper: #121317;
+    --color-panel: #0e0f12;
+    --color-card: #1c1e24;
+    --color-elevated: #1a1c21;
+    --color-rule: #26282f;
+    --color-rule-strong: #363a44;
+    --color-ink: #ecedf1;
+    --color-muted: #a3a7b3;
+    --color-subtle: #8d919d;
+    --color-accent: #7c9bff;
+    --color-accent-soft: color-mix(in oklab, #7c9bff 16%, transparent);
+    --color-on-accent: #0b1230;
+    --color-keycap: #24272f;
+    --color-keycap-edge: #0a0b0e;
+    --color-keycap-line: #363a44;
+    --color-spark: #ffb020;
+    --color-ok: #4cc38a;
+    --color-warn: #e6b450;
+    --color-bad: #f06a6a;
+    --color-scrim: color-mix(in oklab, #121317 94%, transparent);
+
+    --shadow-float: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 12px 32px rgba(0, 0, 0, 0.45);
+  }
+}
