@@ -24,9 +24,9 @@ Download from the [latest release](https://github.com/TriptoAfsin/rKey/releases/
 | Windows 11 on Arm (Snapdragon) | `rKey_<version>_arm64_setup.exe` |
 | Either, without installing | `rKey_<version>_<x64 or arm64>_portable.zip` |
 
-**Installer.** It installs for your account only, so it doesn't ask for administrator rights. It can start rKey when you sign in and import your WinHotKey hotkeys; both are ticked by default. Its last page has **Open rKey**, which opens the window; the hotkeys start either way.
+**Installer.** It installs rKey to `C:\Program Files\rKey`, so Windows asks for administrator rights once. Your hotkeys stay yours, in `%APPDATA%\rKey`. On a first install it can start rKey when you sign in and import your WinHotKey hotkeys; both are ticked by default. Its last page has **Open rKey**, which opens the window; the hotkeys start either way.
 
-**Updating.** Run the new installer over the old one, even while rKey is running. It stops rKey, replaces it and starts it again. If rKey runs as a Windows service, Windows asks for admin rights once, so the service can restart with the new version.
+**Updating.** Run the new installer over the old one, even while rKey is running. It stops rKey (and the rKey service, if you use it), replaces it and starts it again, the same way it started before. Versions up to 0.1.5 installed to `%LOCALAPPDATA%\Programs\rKey`; the installer moves those to Program Files and keeps your hotkeys and settings.
 
 **Portable zip.** Unzip it anywhere (a USB stick works) and run `rkey.exe`. The `config.toml` beside it keeps your hotkeys in that folder instead of in `%APPDATA%\rKey`.
 

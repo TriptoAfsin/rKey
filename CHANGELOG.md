@@ -6,10 +6,13 @@ All notable changes to rKey. The format follows [Keep a Changelog](https://keepa
 
 ### Added
 
+- A CI job that installs rKey, updates an old per-user install in every startup mode, and uninstalls (`tools/test_installer.ps1`).
 - Terms of use (`TERMS.md`), linked from the README and Settings > About.
 
 ### Changed
 
+- The installer puts rKey in `Program Files\rKey` and asks for admin rights once. Updating from an earlier, per-user install (`%LOCALAPPDATA%\Programs\rKey`) moves it: rKey starts the same way as before (at sign-in, with admin rights, or as a service) and your hotkeys stay in `%APPDATA%\rKey`. The old files, Start menu shortcut and Apps entry are removed.
+- An update keeps how rKey starts; only a first install offers *Start rKey when I sign in*.
 - The privacy policy covers everything the Microsoft Store asks about: each file rKey keeps, what it reads and when, permissions, the Store and GitHub, children, deleting your data, changes and contact.
 
 ## [0.1.5] - 2026-11-27
