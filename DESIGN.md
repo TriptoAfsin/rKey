@@ -28,7 +28,9 @@ Components never contain a literal colour.
 | `bg` | `#FBFBFD` | `#121317` | Window and list |
 | `panel` | `#F3F4F8` | `#0E0F12` | Sidebar, title bar, status bar |
 | `raised` | `#FFFFFF` | `#1C1E24` | Editor panel, menus, inputs, cards |
-| `hover` | `#EEF0F5` | `#1A1C21` | Row hover, ghost button hover |
+| `hover` | `#EEF0F5` | `#1A1C21` | Row hover |
+| `btn-hover` | `text` at 7 % | `text` at 10 % | Ghost and outline button hover, menu item hover (reads on `panel`, `bg` and `raised` alike) |
+| `btn-press` | `text` at 14 % | `text` at 18 % | Button pressed |
 | `selected` | accent at 10 % on `bg` | accent at 16 % on `bg` | Selected row |
 | `line` | `#E3E5EC` | `#26282F` | Every hairline |
 | `text` | `#15171C` | `#ECEDF1` | Primary text |
@@ -92,10 +94,10 @@ Default 960 × 600, minimum 640 × 420, remembers size and position per monitor.
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Title bar** (40 px, `panel`): icon, "rKey", then on the right a Running / Paused pill (click pauses every hotkey) and the caption buttons. Nothing else.
-- **Toolbar** (46 px, `panel`, hairline below): left, the primary **New hotkey** button and two icon buttons, Edit (Enter) and Remove (Delete), disabled until a row is selected. Right, search (220 px, Ctrl+F), the List / Keyboard view switch as two icons, and Settings as an icon. Every icon button has a tooltip naming it and its key.
-- **List:** a table, not cards. Columns Hotkey (action icon + keycaps), Name, Action, Target (paths in Cascadia Mono, ellipsised), On (switch). Single selection; double-click or Enter edits; Space toggles; Delete removes with an Undo toast; ↑/↓ move the selection.
-- **Built into Windows:** a collapsed group row at the bottom ("Built into Windows (31)"), WinHotKey's built-in rows. Expanded, they're read-only, with greyed keycaps and a lock. Search always includes them. Settings can hide the group.
+- **Title bar** (40 px, `panel`): icon, "rKey", then on the right a Running / Paused pill (click pauses every hotkey) and the caption buttons. Nothing else. The caption buttons are drawn like Windows 11's own: 46 px wide, the full bar height, Segoe Fluent Icons glyphs (Segoe MDL2 Assets on Windows 10) at 10 px, `btn-hover` / `btn-press`, and Close turns `caption-close` red (`#C42B1C`, white glyph). They are Windows control areas, so snap layouts work.
+- **Toolbar** (46 px, `panel`, hairline below; every control in it is 32 px tall, and icon groups are 26 px buttons inside a 32 px frame): left, the primary **New hotkey** button and two icon buttons, Edit (Enter) and Remove (Delete), disabled until a row is selected. Right, search (220 px, Ctrl+F), the List / Keyboard view switch as two icons, and Settings as an icon. Every icon button has a tooltip naming it and its key.
+- **List:** a table, not cards. Columns Hotkey (action icon + keycaps), Name, Action, Target (paths in Cascadia Mono, ellipsised, the full text in a tooltip), On (switch), and a ⋯ menu button shown on the hovered or selected row. Hotkey, Name and Action are resizable: drag the hairline at a header's right edge (col-resize cursor, `line` turning `accent` on hover and while dragging), double-click it for the default width (210, 240, 150 px; at least 120, 90, 80). Target takes the rest and never drops below 120 px; on a narrow window the others give way first. Widths are kept in `columns.json` next to `window.json`. Single selection; double-click or Enter edits; Space toggles; Delete removes with an Undo toast; ↑/↓ move the selection. Right-click a row (or its ⋯) for a menu: Edit, Turn on/off, then Remove in `bad`, each with its key; right-click empty space offers New hotkey. Scrollbars are always shown.
+- **Built into Windows:** a collapsed group row at the bottom ("Built into Windows (31)"), WinHotKey's built-in rows. Expanded, they're read-only, with the Windows logo in the same icon box as your rows' action icons, greyed keycaps, and a lock in the On column whose tooltip says a hotkey of your own takes it over. Search always includes them. Settings can hide the group.
 - **States on a row:** clash = a `warn` triangle right after the name; hovering or focusing it shows a tooltip card ("Shortcut clash" in `warn`, then the reason). Taken by another program or missing file = the same pattern in `bad`. Disabled = row text in `faint`, keycaps outlined only.
 - **"Just fired":** when a hotkey fires while the window is open, its keycaps flash `spark` for 600 ms. Off when animations are off.
 - **Status bar** (28 px, `panel`): the daemon's own numbers (private memory and CPU, read with `GetProcessMemoryInfo` once a second while the window is open), how many hotkeys are on, and how rKey starts. Clicking the last opens Settings.
@@ -115,7 +117,7 @@ Modal, 460 px, centred on the window over a `scrim`. Opens for New hotkey (Ctrl+
 4. **Fields for that action:** path with Browse… and a live `ok` "Found" / `bad` "File not found"; Type text has a box with `{date}` `{time}` `{clipboard}` chips and "Type it key by key / Paste it".
    - **Control the current window** is a grid of position tiles, four across, each a small drawing of a screen with the window's spot filled in, and a short label: Maximize, Left half, Right half, Top half, Bottom half, Top left, Top right, Bottom left, Bottom right, Center, Next monitor, Toggle maximize, Restore, Minimize, Keep on top, Close, Custom. WinHotKey's four (maximize, minimize, restore, toggle) are all there. The tiles are a radio group (arrow keys move, Space picks).
    - **Custom** opens a capture box: **Capture from a window**, then click any window; rKey records its position and size (in pixels, on that monitor) and shows them with the drawing. "Capture again" replaces them. The daemon applies it with `SetWindowPos`, scaled if the monitor's DPI changed.
-5. **Advanced** (folded): parameters, start in this folder, display the window (normal, minimized, maximized), **place the window** (Where it opens, Left half, Right half, Center, Maximize, Custom, as six tiles; Custom uses the same capture box), if it's already open (switch to it / open another), run as administrator, only in this app.
+5. **Advanced** (folded): parameters, start in this folder, display the window (normal, minimized, maximized), **place the window** (Where it opens, Left half, Right half, Center, Maximize, Custom, as six tiles; Custom uses the same capture box), if it's already open (switch to it / run it again, with a line saying what each does), run as administrator, only in this app.
 6. **Footer:** Remove (ghost `bad`, confirms inside the dialog), Try it (runs the action now), Cancel, Save (primary). Ctrl+S saves, Esc cancels.
 
 ## Settings

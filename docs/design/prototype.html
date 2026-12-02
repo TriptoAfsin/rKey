@@ -599,7 +599,7 @@ details.more .inner { display: flex; flex-direction: column; gap: 12px; margin-t
       <div class="field"><label for="fStart">Start in this folder</label><input class="inp mono" id="fStart" value="${esc(a.startIn || '')}" placeholder="The app's own folder"></div>
       <div class="two">
         <div class="field"><label for="fShow">Display the window</label><select class="inp" id="fShow">${[['normal', 'Normal'], ['min', 'Minimized'], ['max', 'Maximized']].map(([k, v]) => `<option value="${k}" ${a.show === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
-        <div class="field"><label for="fIfRun">If it's already open</label><select class="inp" id="fIfRun"><option value="switch" ${a.ifRunning !== 'new' ? 'selected' : ''}>Switch to it</option><option value="new" ${a.ifRunning === 'new' ? 'selected' : ''}>Open another</option></select></div>
+        <div class="field"><label for="fIfRun">If it's already open</label><select class="inp" id="fIfRun"><option value="switch" ${a.ifRunning !== 'new' ? 'selected' : ''}>Switch to it</option><option value="new" ${a.ifRunning === 'new' ? 'selected' : ''}>Run it again</option></select></div>
       </div>
       <div class="field"><span class="lbl" id="placeLbl">Place the window</span><div class="ptiles six" role="radiogroup" aria-labelledby="placeLbl">${Object.entries(PLACE).map(([k, v]) => `<button type="button" class="ptile" role="radio" aria-checked="${(a.place || '') === k}" data-place="${k}">${posSvg(k || 'custom', k === 'custom' ? a.custom : null, true)}<span>${v}</span></button>`).join('')}</div>${a.place === 'custom' ? captureHtml(a) : ''}</div>
       <label class="mods"><input type="checkbox" id="fAdmin" ${a.admin ? 'checked' : ''}> Run as administrator</label>` : '';

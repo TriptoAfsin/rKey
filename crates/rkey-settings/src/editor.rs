@@ -866,21 +866,27 @@ impl SettingsApp {
                             .items_start()
                             .gap(sz(6.))
                             .text_size(ts(12.))
+                            .line_height(ts(18.))
                             .text_color(vcolor)
-                            .when(verdict.level() == Level::Ok, |d| {
-                                d.child(
-                                    gpui_component::Icon::new(IconName::Check)
-                                        .xsmall()
-                                        .mt(sz(3.)),
-                                )
-                            })
-                            .when(matches!(verdict.level(), Level::Warn | Level::Bad), |d| {
-                                d.child(
-                                    gpui_component::Icon::new(IconName::TriangleAlert)
-                                        .xsmall()
-                                        .mt(sz(3.)),
-                                )
-                            })
+                            .when_some(
+                                match verdict.level() {
+                                    Level::Ok => Some(IconName::Check),
+                                    Level::Warn | Level::Bad => Some(IconName::TriangleAlert),
+                                    Level::None => None,
+                                },
+                                |d, icon| {
+                                    // One text line tall, so the icon sits centred on the
+                                    // first line even when the message wraps.
+                                    d.child(
+                                        div()
+                                            .h(ts(18.))
+                                            .flex()
+                                            .flex_none()
+                                            .items_center()
+                                            .child(gpui_component::Icon::new(icon).xsmall()),
+                                    )
+                                },
+                            )
                             .child(div().flex_1().min_w_0().child(verdict.message())),
                     ),
             )
@@ -1040,7 +1046,17 @@ impl SettingsApp {
                             h_flex()
                                 .gap_1()
                                 .child(choice(Button::new("ir-s"), ir == IfRunning::Switch, p, cx).label("Switch to it").on_click(pick(cx, |e| e.if_running = IfRunning::Switch)))
-                                .child(choice(Button::new("ir-n"), ir == IfRunning::New, p, cx).label("Open another").on_click(pick(cx, |e| e.if_running = IfRunning::New))),
+                                .child(choice(Button::new("ir-n"), ir == IfRunning::New, p, cx).label("Run it again").on_click(pick(cx, |e| e.if_running = IfRunning::New))),
+                        )
+                        .child(
+                            div()
+                                .text_size(ts(12.))
+                                .text_color(p.faint)
+                                .child(if ir == IfRunning::Switch {
+                                    "Brings its window to the front as you left it."
+                                } else {
+                                    "Starts it again. Apps that only run once reuse their open window and decide where the cursor goes."
+                                }),
                         ),
                     )
                     .child(

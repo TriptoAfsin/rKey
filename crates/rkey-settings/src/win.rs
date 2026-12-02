@@ -211,3 +211,21 @@ pub fn usage(pid: u32) -> Option<Usage> {
         })
     }
 }
+
+/// The font with Windows' caption button glyphs: Segoe Fluent Icons on
+/// Windows 11, Segoe MDL2 Assets on Windows 10 (same code points).
+pub fn caption_font() -> &'static str {
+    static FONT: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    FONT.get_or_init(|| {
+        let dir = std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into());
+        if std::path::Path::new(&dir)
+            .join("Fonts")
+            .join("SegoeIcons.ttf")
+            .exists()
+        {
+            "Segoe Fluent Icons"
+        } else {
+            "Segoe MDL2 Assets"
+        }
+    })
+}

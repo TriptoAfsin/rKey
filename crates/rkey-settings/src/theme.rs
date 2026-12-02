@@ -3,6 +3,7 @@
 //! theme so its inputs, buttons and switches match the rest of the window.
 
 use gpui::{App, Global, Hsla, Window, WindowAppearance, rgb, rgba};
+use gpui_component::scroll::ScrollbarShow;
 use gpui_component::{Theme, ThemeMode};
 use rkey_core::config::{Settings, ThemeMode as Mode};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -24,6 +25,11 @@ static UI: AtomicU32 = AtomicU32::new(1000);
 static TEXT: AtomicU32 = AtomicU32::new(1000);
 
 fn ui() -> f32 {
+    ui_scale()
+}
+
+/// Settings > Interface size, as a factor (1.0 = 100 %).
+pub fn ui_scale() -> f32 {
     UI.load(Ordering::Relaxed) as f32 / 1000.0
 }
 fn text() -> f32 {
@@ -56,6 +62,13 @@ pub struct Palette {
     pub panel: Hsla,
     pub raised: Hsla,
     pub hover: Hsla,
+    /// Ghost and outline button hover, menu item hover: works on any surface.
+    pub btn_hover: Hsla,
+    /// Button pressed.
+    pub btn_press: Hsla,
+    /// Close caption button hover, and the glyph on it (Windows' own red).
+    pub caption_close: Hsla,
+    pub on_caption_close: Hsla,
     pub sel: Hsla,
     pub line: Hsla,
     pub text: Hsla,
@@ -144,6 +157,10 @@ pub fn palette(dark: bool, accent_choice: &str) -> Palette {
             panel: hex(0x0E0F12),
             raised: hex(0x1C1E24),
             hover: hex(0x1A1C21),
+            btn_hover: hexa(0xECEDF11A),
+            btn_press: hexa(0xECEDF12E),
+            caption_close: hex(0xC42B1C),
+            on_caption_close: hex(0xFFFFFF),
             sel: hexa(0x7C9BFF29),
             line: hex(0x26282F),
             text: hex(0xECEDF1),
@@ -169,6 +186,10 @@ pub fn palette(dark: bool, accent_choice: &str) -> Palette {
             panel: hex(0xF3F4F8),
             raised: hex(0xFFFFFF),
             hover: hex(0xEEF0F5),
+            btn_hover: hexa(0x15171C12),
+            btn_press: hexa(0x15171C24),
+            caption_close: hex(0xC42B1C),
+            on_caption_close: hex(0xFFFFFF),
             sel: hexa(0x2F5BEA1A),
             line: hex(0xE3E5EC),
             text: hex(0x15171C),
@@ -228,6 +249,7 @@ pub fn apply(settings: &Settings, window: &mut Window, cx: &mut App) {
     t.radius = gpui::px(6.);
     t.radius_lg = gpui::px(8.);
     t.shadow = false;
+    t.scrollbar_show = ScrollbarShow::Always;
     let c = &mut t.colors;
     c.background = p.bg;
     c.foreground = p.text;
@@ -241,12 +263,12 @@ pub fn apply(settings: &Settings, window: &mut Window, cx: &mut App) {
     c.primary_active = p.accent.opacity(0.8);
     c.primary_foreground = p.on_accent;
     c.secondary = p.raised;
-    c.secondary_hover = p.hover;
-    c.secondary_active = p.hover;
+    c.secondary_hover = p.btn_hover;
+    c.secondary_active = p.btn_press;
     c.secondary_foreground = p.text;
     c.muted = p.panel;
     c.muted_foreground = p.muted;
-    c.accent = p.hover;
+    c.accent = p.btn_hover;
     c.accent_foreground = p.text;
     c.list = p.bg;
     c.list_hover = p.hover;

@@ -4,6 +4,23 @@ All notable changes to rKey. The format follows [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+### Added
+
+- Right-click a hotkey, or press the ⋯ button on its row, for Edit, Turn on/off and Remove. Right-click empty space for New hotkey.
+- Hover a cut-off path in the Target column to see all of it.
+- Scrollbars are always shown in the list, the keyboard view and the dialogs.
+- Resize the Hotkey, Name and Action columns by dragging the line at a header's edge; double-click it to reset. The widths are remembered.
+
+### Changed
+
+- Buttons show a clear hover and pressed state everywhere, including the dialog's close button and menu items.
+- Edit and Remove in the toolbar sit in one framed group, like the view switch, and every toolbar control is the same height.
+- Minimize, maximize and close are the size of Windows' own caption buttons, with Windows' red hover on close.
+- The shortcut verdict icon in the edit dialog lines up with its text.
+- Built-in Windows rows use the same icon box as your own hotkeys, and their lock explains itself.
+
+- *If it's already open* says *Run it again* instead of *Open another*, with a line under it explaining each choice. Apps that only run once (Everything, for example) reuse their open window when started again and put the cursor where they choose, as they did under WinHotKey; *Switch to it* brings the window back exactly as you left it.
+
 ## [0.1.6] - 2026-11-28
 
 ### Added

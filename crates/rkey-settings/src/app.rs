@@ -8,16 +8,20 @@ use std::time::{Duration, Instant, SystemTime};
 use gpui::AppContext;
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Animation, AnimationExt, AnyElement, App, ClickEvent, Context, Div, Entity, FocusHandle,
-    Focusable, FontWeight, Hsla, InteractiveElement, IntoElement, KeyBinding, ParentElement,
-    Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, actions, div,
-    img, relative, svg,
+    Animation, AnimationExt, AnyElement, App, ClickEvent, Context, Corner, Div, DragMoveEvent,
+    Entity, FocusHandle, Focusable, FontWeight, Hsla, InteractiveElement, IntoElement, KeyBinding,
+    Keystroke, MouseButton, MouseDownEvent, ParentElement, Render, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, WeakEntity, Window, WindowControlArea,
+    actions, div, img, px, relative, svg,
 };
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_component::kbd::Kbd;
+use gpui_component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
+use gpui_component::scroll::ScrollbarAxis;
 use gpui_component::switch::Switch;
 use gpui_component::tooltip::Tooltip;
-use gpui_component::{Disableable, Icon, IconName, Selectable, Sizable, TitleBar, h_flex, v_flex};
+use gpui_component::{Disableable, Icon, IconName, Selectable, Sizable, StyledExt, h_flex, v_flex};
 use rkey_core::builtin::builtins;
 use rkey_core::config::{Config, Hotkey, TextSize, ThemeMode};
 use rkey_core::conflict::{self, Level, Verdict};
@@ -107,6 +111,11 @@ pub struct SettingsApp {
     overlay_seq: u64,
     /// Bumped on every move or resize; the position is saved once it settles.
     bounds_seq: u64,
+    /// Widths of the Hotkey, Name and Action columns (unscaled px).
+    cols: [f32; 3],
+    cols_seq: u64,
+    /// The column edge being dragged, set when the pointer goes down on it.
+    col_resize: Option<ColResize>,
     /// A dialog is playing its closing animation.
     closing: bool,
     /// The remove confirmation is open for this hotkey.
@@ -172,6 +181,7 @@ impl SettingsApp {
                 .detach();
             }),
         );
+        let cols = crate::bounds::load_columns(&dir);
         let selected = cfg.hotkeys.first().map(|h| h.id.clone());
         let mut me = SettingsApp {
             dir,
@@ -189,6 +199,9 @@ impl SettingsApp {
             query: String::new(),
             selected,
             builtin_open: false,
+            cols,
+            cols_seq: 0,
+            col_resize: None,
             editor: None,
             settings_open: false,
             startup: None,
@@ -672,6 +685,95 @@ pub fn action_icon(kind: rkey_core::config::ActionKind) -> Icon {
     }
 }
 
+/// The Target column never gets narrower than this; the others give way.
+const TARGET_MIN: f32 = 120.;
+
+/// Height of every control in the toolbar.
+const TOOLBAR_H: f32 = 32.;
+
+/// The columns you can resize: Hotkey, Name, Action. Target takes the rest.
+const COL_NAMES: [&str; 3] = ["Hotkey", "Name", "Action"];
+
+/// Dragging a column edge: which column, and where the drag started.
+#[derive(Clone, Copy)]
+struct ColResize {
+    col: usize,
+    start_x: f32,
+    start_w: f32,
+}
+
+/// What follows the pointer while a column edge is dragged: nothing.
+struct ColDrag;
+
+impl Render for ColDrag {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+/// Width of the column that holds each row's menu button.
+const ROW_MENU_W: f32 = 32.;
+
+/// The 26 px box at the start of a row that holds its action icon.
+fn icon_slot(icon: AnyElement, p: &Palette) -> Div {
+    div()
+        .size(sz(26.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(sz(6.))
+        .bg(p.panel)
+        .border_1()
+        .border_color(p.line)
+        .child(icon)
+}
+
+/// The menu for a row (right-click or its menu button). It acts on the
+/// selected row through the list's own actions, so it shows their keys; with
+/// nothing selected it offers New hotkey.
+fn row_menu(
+    this: WeakEntity<SettingsApp>,
+    focus: FocusHandle,
+    p: Palette,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    move |menu, _, cx| {
+        let menu = menu.action_context(focus.clone()).min_w(sz(180.));
+        let enabled = this.upgrade().and_then(|e| {
+            let app = e.read(cx);
+            app.selected_index().map(|i| app.cfg.hotkeys[i].enabled)
+        });
+        let Some(enabled) = enabled else {
+            return menu.menu_with_icon("New hotkey", IconName::Plus, Box::new(NewHotkey));
+        };
+        menu.menu_with_icon("Edit", own_icon("edit"), Box::new(EditSelected))
+            .menu_with_icon(
+                if enabled { "Turn off" } else { "Turn on" },
+                own_icon("power"),
+                Box::new(ToggleSelected),
+            )
+            .separator()
+            .item(
+                PopupMenuItem::element(move |_, _| {
+                    h_flex()
+                        .w_full()
+                        .gap_2()
+                        .justify_between()
+                        .text_color(p.bad)
+                        .child("Remove")
+                        .child(
+                            Kbd::new(Keystroke::parse("delete").expect("valid keystroke"))
+                                .p_0()
+                                .border_0()
+                                .bg(gpui::transparent_white()),
+                        )
+                })
+                .icon(own_icon("trash").text_color(p.bad))
+                .action(Box::new(RemoveSelected)),
+            )
+    }
+}
+
 fn level_color(level: Level, p: &Palette) -> Hsla {
     match level {
         Level::Bad => p.bad,
@@ -705,7 +807,12 @@ const LAYERS: [(&str, Mods); 8] = [
 ];
 
 impl SettingsApp {
-    fn render_title_bar(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_title_bar(
+        &self,
+        p: &Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let paused = self.status.as_ref().is_some_and(|s| s.paused);
         let (label, dot) = match (self.running, paused) {
             (false, _) => ("Not running", p.faint),
@@ -717,44 +824,100 @@ impl SettingsApp {
             (true, true) => "Turn hotkeys back on",
             (true, false) => "Pause all hotkeys",
         };
-        TitleBar::new().child(
-            h_flex()
-                .flex_1()
-                .justify_between()
-                .pr_2()
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .child(img("images/rkey.svg").size(sz(16.)))
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child("rKey")),
-                )
-                .child(
-                    h_flex()
-                        .id("daemon-pill")
-                        .gap(sz(6.))
-                        .px(sz(10.))
-                        .py(sz(2.))
-                        .rounded_full()
-                        .border_1()
-                        .border_color(p.line)
-                        .bg(p.raised)
-                        .text_size(ts(12.))
-                        .text_color(p.muted)
-                        .cursor_pointer()
-                        .hover(|s| s.text_color(p.text))
-                        .child(div().size(sz(7.)).rounded_full().bg(dot))
-                        .child(label)
-                        .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if !this.running {
-                                win::start_daemon();
-                            } else {
-                                win::send_to_daemon(if paused { "resume" } else { "pause" });
-                            }
-                            cx.notify();
-                        })),
-                ),
-        )
+        let caption =
+            |id: &'static str, glyph: &'static str, area: WindowControlArea, close: bool| {
+                div()
+                    .id(id)
+                    .w(sz(46.))
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .font_family(win::caption_font())
+                    .text_size(px(10.))
+                    .text_color(p.text)
+                    .window_control_area(area)
+                    .when(close, |d| {
+                        d.hover(|s| s.bg(p.caption_close).text_color(p.on_caption_close))
+                            .active(|s| {
+                                s.bg(p.caption_close.opacity(0.85))
+                                    .text_color(p.on_caption_close)
+                            })
+                    })
+                    .when(!close, |d| {
+                        d.hover(|s| s.bg(p.btn_hover)).active(|s| s.bg(p.btn_press))
+                    })
+                    .child(glyph)
+            };
+        let maximized = window.is_maximized();
+        h_flex()
+            .id("title-bar")
+            .flex_shrink_0()
+            .h(sz(40.))
+            .bg(p.panel)
+            .child(
+                h_flex()
+                    .id("title-drag")
+                    .flex_1()
+                    .h_full()
+                    .justify_between()
+                    .pl_3()
+                    .pr_2()
+                    .window_control_area(WindowControlArea::Drag)
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(img("images/rkey.svg").size(sz(16.)))
+                            .child(div().font_weight(FontWeight::SEMIBOLD).child("rKey")),
+                    )
+                    .child(
+                        h_flex()
+                            .id("daemon-pill")
+                            .gap(sz(6.))
+                            .px(sz(10.))
+                            .py(sz(2.))
+                            .rounded_full()
+                            .border_1()
+                            .border_color(p.line)
+                            .bg(p.raised)
+                            .text_size(ts(12.))
+                            .text_color(p.muted)
+                            .cursor_pointer()
+                            .hover(|s| s.text_color(p.text))
+                            .child(div().size(sz(7.)).rounded_full().bg(dot))
+                            .child(label)
+                            .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if !this.running {
+                                    win::start_daemon();
+                                } else {
+                                    win::send_to_daemon(if paused { "resume" } else { "pause" });
+                                }
+                                cx.notify();
+                            })),
+                    ),
+            )
+            // Windows 11's own caption buttons: 46 px wide, the full height,
+            // Segoe Fluent Icons glyphs. The control areas let Windows handle
+            // them, so snap layouts still appear over Maximize.
+            .child(caption(
+                "caption-min",
+                "\u{E921}",
+                WindowControlArea::Min,
+                false,
+            ))
+            .child(caption(
+                "caption-max",
+                if maximized { "\u{E923}" } else { "\u{E922}" },
+                WindowControlArea::Max,
+                false,
+            ))
+            .child(caption(
+                "caption-close",
+                "\u{E8BB}",
+                WindowControlArea::Close,
+                true,
+            ))
     }
 
     fn render_toolbar(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
@@ -769,6 +932,7 @@ impl SettingsApp {
             .child(
                 Button::new("new")
                     .primary()
+                    .h(sz(TOOLBAR_H))
                     .icon(IconName::Plus)
                     .label("New hotkey")
                     .tooltip("New hotkey (Ctrl+N)")
@@ -777,40 +941,55 @@ impl SettingsApp {
                     ),
             )
             .child(
-                Button::new("edit")
-                    .ghost()
-                    .icon(own_icon("edit"))
-                    .tooltip("Edit (Enter)")
-                    .disabled(!has_sel)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        let i = this.selected_index();
-                        if i.is_some() {
-                            this.open_editor(i, None, window, cx);
-                        }
-                    })),
-            )
-            .child(
-                Button::new("remove")
-                    .ghost()
-                    .icon(own_icon("trash"))
-                    .tooltip("Remove (Delete)")
-                    .disabled(!has_sel)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        if let Some(i) = this.selected_index() {
-                            this.ask_remove(i, window, cx);
-                        }
-                    })),
+                h_flex()
+                    .ml_1()
+                    .h(sz(TOOLBAR_H))
+                    .px(sz(2.))
+                    .gap(sz(2.))
+                    .rounded(sz(7.))
+                    .border_1()
+                    .border_color(p.line)
+                    .child(
+                        Button::new("edit")
+                            .ghost()
+                            .size(sz(TOOLBAR_H - 6.))
+                            .icon(own_icon("edit"))
+                            .tooltip("Edit (Enter)")
+                            .disabled(!has_sel)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                let i = this.selected_index();
+                                if i.is_some() {
+                                    this.open_editor(i, None, window, cx);
+                                }
+                            })),
+                    )
+                    .child(
+                        Button::new("remove")
+                            .ghost()
+                            .size(sz(TOOLBAR_H - 6.))
+                            .icon(own_icon("trash"))
+                            .tooltip("Remove (Delete)")
+                            .disabled(!has_sel)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                if let Some(i) = this.selected_index() {
+                                    this.ask_remove(i, window, cx);
+                                }
+                            })),
+                    ),
             )
             .child(div().flex_1())
             .child(
-                div()
-                    .w(sz(220.))
-                    .child(Input::new(&self.search).prefix(Icon::new(IconName::Search).small())),
+                div().w(sz(220.)).child(
+                    Input::new(&self.search)
+                        .h(sz(TOOLBAR_H))
+                        .prefix(Icon::new(IconName::Search).small()),
+                ),
             )
             .child(
                 h_flex()
                     .ml_1()
-                    .p(sz(2.))
+                    .h(sz(TOOLBAR_H))
+                    .px(sz(2.))
                     .gap(sz(2.))
                     .rounded(sz(7.))
                     .border_1()
@@ -818,6 +997,7 @@ impl SettingsApp {
                     .child(
                         Button::new("view-list")
                             .ghost()
+                            .size(sz(TOOLBAR_H - 6.))
                             .icon(own_icon("list"))
                             .tooltip("List")
                             .selected(self.view == ViewMode::List)
@@ -830,6 +1010,7 @@ impl SettingsApp {
                     .child(
                         Button::new("view-keyboard")
                             .ghost()
+                            .size(sz(TOOLBAR_H - 6.))
                             .icon(own_icon("keyboard"))
                             .tooltip("Keyboard: see what's free")
                             .selected(self.view == ViewMode::Keyboard)
@@ -842,6 +1023,7 @@ impl SettingsApp {
             .child(
                 Button::new("settings")
                     .ghost()
+                    .size(sz(TOOLBAR_H))
                     .icon(IconName::Settings)
                     .tooltip("Settings (Ctrl+,)")
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -864,17 +1046,39 @@ impl SettingsApp {
                 .font_weight(FontWeight::MEDIUM)
                 .child(s)
         };
+        let cols = self.cols;
         let header = h_flex()
+            .id("list-header")
             .h(sz(32.))
             .px_4()
             .gap_3()
             .border_b_1()
             .border_color(p.line)
-            .child(head("Hotkey").w(sz(210.)).flex_none())
-            .child(head("Name").w(relative(0.26)).flex_none())
-            .child(head("Action").w(sz(150.)).flex_none())
-            .child(head("Target").flex_1())
-            .child(head("On").w(sz(40.)).flex_none());
+            .on_drag_move(cx.listener(|this, e: &DragMoveEvent<ColResize>, _, cx| {
+                let Some(r) = this.col_resize else {
+                    return;
+                };
+                let _ = e.drag(cx);
+                let dx = (f32::from(e.event.position.x) - r.start_x) / theme::ui_scale();
+                let w = (r.start_w + dx).clamp(crate::bounds::COL_MIN[r.col], 640.);
+                if (this.cols[r.col] - w).abs() >= 0.5 {
+                    this.cols[r.col] = w;
+                    this.save_columns_soon(cx);
+                    cx.notify();
+                }
+            }))
+            .children((0..3).map(|c| {
+                div()
+                    .relative()
+                    .flex_shrink()
+                    .min_w(sz(crate::bounds::COL_MIN[c]))
+                    .w(sz(cols[c]))
+                    .child(head(COL_NAMES[c]))
+                    .child(self.col_handle(c, p, cx))
+            }))
+            .child(head("Target").flex_1().min_w(sz(TARGET_MIN)))
+            .child(head("On").w(sz(40.)).flex_none())
+            .child(div().w(sz(ROW_MENU_W)).flex_none());
 
         let visible = self.visible();
         let rows = visible
@@ -910,6 +1114,11 @@ impl SettingsApp {
             builtin
                 .iter()
                 .map(|b| {
+                    let tip: SharedString = format!(
+                        "{} is built into Windows. A hotkey of your own on these keys takes it over.",
+                        b.name
+                    )
+                    .into();
                     h_flex()
                         .h(sz(38.))
                         .px_4()
@@ -919,33 +1128,35 @@ impl SettingsApp {
                         .text_color(p.faint)
                         .child(
                             h_flex()
-                                .w(sz(210.))
-                                .flex_none()
+                                .w(sz(cols[0]))
+                                .overflow_hidden()
+                                .flex_shrink().min_w(sz(crate::bounds::COL_MIN[0]))
                                 .gap_2()
-                                .child(
-                                    div()
-                                        .size(sz(26.))
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .child(
-                                            svg()
-                                                .path("icons/rkey-win.svg")
-                                                .size(sz(12.))
-                                                .text_color(p.faint),
-                                        ),
-                                )
+                                .child(icon_slot(
+                                    svg()
+                                        .path("icons/rkey-win.svg")
+                                        .size(sz(11.))
+                                        .text_color(p.faint)
+                                        .into_any_element(),
+                                    p,
+                                ))
                                 .child(keycaps(&b.chord, p, true)),
                         )
-                        .child(div().w(relative(0.26)).flex_none().truncate().child(b.name))
-                        .child(div().w(sz(150.)).flex_none().child("Windows"))
-                        .child(div().flex_1())
+                        .child(div().w(sz(cols[1])).flex_shrink().min_w(sz(crate::bounds::COL_MIN[1])).truncate().child(b.name))
+                        .child(div().w(sz(cols[2])).flex_shrink().min_w(sz(crate::bounds::COL_MIN[2])).truncate().child("Windows"))
+                        .child(div().flex_1().min_w(sz(TARGET_MIN)))
                         .child(
-                            div()
-                                .w(sz(40.))
-                                .flex_none()
-                                .child(own_icon("lock").small().text_color(p.faint)),
+                            h_flex().w(sz(40.)).flex_none().justify_center().child(
+                                div()
+                                    .id(SharedString::from(format!("lock-{}", b.chord)))
+                                    .p(sz(4.))
+                                    .child(own_icon("lock").small().text_color(p.faint))
+                                    .tooltip(move |window, cx| {
+                                        Tooltip::new(tip.clone()).build(window, cx)
+                                    }),
+                            ),
                         )
+                        .child(div().w(sz(ROW_MENU_W)).flex_none())
                         .into_any_element()
                 })
                 .collect()
@@ -953,7 +1164,8 @@ impl SettingsApp {
             Vec::new()
         };
 
-        v_flex()
+        let menu = row_menu(cx.entity().downgrade(), self.list_focus.clone(), *p);
+        let list = v_flex()
             .id("hotkey-list")
             .key_context("HotkeyList")
             .track_focus(&self.list_focus)
@@ -974,8 +1186,7 @@ impl SettingsApp {
             }))
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_selection(1, cx)))
             .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.move_selection(-1, cx)))
-            .size_full()
-            .overflow_y_scroll()
+            .w_full()
             .child(header)
             .children(rows)
             .children(empty)
@@ -1008,7 +1219,104 @@ impl SettingsApp {
                         })),
                 )
                 .children(builtin_rows)
-            })
+            });
+        // Right-click: anywhere in the list clears the selection first (capture
+        // phase), then a row selects itself (bubble phase), so the menu offers
+        // that row's actions, or New hotkey when no row was hit.
+        div()
+            .id("hotkey-list-area")
+            .size_full()
+            // Keep the resize cursor for the whole drag, not only over the edge.
+            .when(self.col_resize.is_some(), |d| d.cursor_col_resize())
+            .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                if e.button == MouseButton::Right {
+                    this.selected = None;
+                    window.focus(&this.list_focus);
+                    cx.notify();
+                }
+            }))
+            .on_drop(cx.listener(|this, _: &ColResize, _, cx| {
+                this.col_resize = None;
+                cx.notify();
+            }))
+            .child(list.scrollable(ScrollbarAxis::Vertical))
+            .context_menu(move |m, window, cx| menu(m, window, cx))
+    }
+
+    /// The grab strip on a column's right edge: drag to resize, double-click
+    /// to put the column back to its default width.
+    fn col_handle(&self, c: usize, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let active = self.col_resize.is_some_and(|r| r.col == c);
+        div()
+            .id(SharedString::from(format!("col-edge-{c}")))
+            .group(SharedString::from(format!("col-edge-{c}")))
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .right(-sz(9.))
+            .w(sz(6.))
+            .flex()
+            .justify_center()
+            .cursor_col_resize()
+            .child(
+                div()
+                    .w(px(1.))
+                    .h_full()
+                    .bg(if active { p.accent } else { p.line })
+                    .group_hover(SharedString::from(format!("col-edge-{c}")), |s| {
+                        s.bg(p.accent)
+                    }),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    this.col_resize = Some(ColResize {
+                        col: c,
+                        start_x: f32::from(e.position.x),
+                        start_w: this.cols[c],
+                    });
+                    cx.notify();
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.col_resize = None;
+                    cx.notify();
+                }),
+            )
+            .on_drag(
+                ColResize {
+                    col: c,
+                    start_x: 0.,
+                    start_w: 0.,
+                },
+                |_, _, _, cx| cx.new(|_| ColDrag),
+            )
+            .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                if e.click_count() >= 2 {
+                    this.cols[c] = crate::bounds::COL_DEFAULT[c];
+                    this.save_columns_soon(cx);
+                    cx.notify();
+                }
+            }))
+    }
+
+    /// Saves the column widths once dragging has paused (columns.json).
+    fn save_columns_soon(&mut self, cx: &mut Context<Self>) {
+        self.cols_seq += 1;
+        let seq = self.cols_seq;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(400))
+                .await;
+            let _ = this.update(cx, |this, _| {
+                if this.cols_seq == seq {
+                    crate::bounds::save_columns(&this.dir, this.cols);
+                }
+            });
+        })
+        .detach();
     }
 
     fn move_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
@@ -1047,8 +1355,14 @@ impl SettingsApp {
         let msg: SharedString = verdict.message().into();
         let lvl = level_color(verdict.level(), p);
         let dim = !h.enabled;
+        let menu = row_menu(cx.entity().downgrade(), self.list_focus.clone(), *p);
+        let group: SharedString = format!("row-{}", h.id).into();
+        let target_tip: SharedString = target.to_string().into();
+        let id_right = h.id.clone();
+        let id_menu = h.id.clone();
         h_flex()
             .id(SharedString::from(format!("row-{}", h.id)))
+            .group(group.clone())
             .h(sz(46.))
             .px_4()
             .gap_3()
@@ -1065,31 +1379,35 @@ impl SettingsApp {
                 }
                 cx.notify();
             }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, _, window, cx| {
+                    this.selected = Some(id_right.clone());
+                    window.focus(&this.list_focus);
+                    cx.notify();
+                }),
+            )
             .child(
                 h_flex()
-                    .w(sz(210.))
-                    .flex_none()
+                    .w(sz(self.cols[0]))
+                    .flex_shrink()
+                    .min_w(sz(crate::bounds::COL_MIN[0]))
+                    .overflow_hidden()
                     .gap_2()
-                    .child(
-                        div()
-                            .size(sz(26.))
-                            .flex()
-                            .flex_none()
-                            .items_center()
-                            .justify_center()
-                            .rounded(sz(6.))
-                            .bg(p.panel)
-                            .border_1()
-                            .border_color(p.line)
-                            .child(action_icon(kind).small().text_color(p.muted)),
-                    )
+                    .child(icon_slot(
+                        action_icon(kind)
+                            .small()
+                            .text_color(p.muted)
+                            .into_any_element(),
+                        p,
+                    ))
                     .child(keycaps(&h.keys, p, dim)),
             )
             .child(
                 h_flex()
-                    .w(relative(0.26))
-                    .flex_none()
-                    .min_w_0()
+                    .w(sz(self.cols[1]))
+                    .flex_shrink()
+                    .min_w(sz(crate::bounds::COL_MIN[1]))
                     .gap_2()
                     .child(
                         div()
@@ -1115,20 +1433,27 @@ impl SettingsApp {
             )
             .child(
                 div()
-                    .w(sz(150.))
-                    .flex_none()
+                    .w(sz(self.cols[2]))
+                    .flex_shrink()
+                    .min_w(sz(crate::bounds::COL_MIN[2]))
                     .truncate()
                     .text_color(if dim { p.faint } else { p.muted })
                     .child(kind.short()),
             )
             .child(
                 div()
+                    .id(SharedString::from(format!("target-{}", h.id)))
                     .flex_1()
-                    .min_w_0()
+                    .min_w(sz(TARGET_MIN))
                     .truncate()
                     .text_color(p.faint)
                     .when(mono, |d| d.font_family("Cascadia Mono").text_size(ts(12.)))
-                    .child(target),
+                    .child(target)
+                    .when(!target_tip.is_empty(), |d| {
+                        d.tooltip(move |window, cx| {
+                            Tooltip::new(target_tip.clone()).build(window, cx)
+                        })
+                    }),
             )
             .child(
                 div().w(sz(40.)).flex_none().child(
@@ -1136,6 +1461,33 @@ impl SettingsApp {
                         .checked(h.enabled)
                         .on_click(cx.listener(move |this, _: &bool, _, cx| this.toggle(i, cx))),
                 ),
+            )
+            .child(
+                // Shown on the hovered or selected row. Pressing it selects the
+                // row before the menu opens, so the menu acts on this row.
+                div()
+                    .w(sz(ROW_MENU_W))
+                    .flex_none()
+                    .when(!selected, |d| {
+                        d.opacity(0.).group_hover(group, |s| s.opacity(1.))
+                    })
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            this.selected = Some(id_menu.clone());
+                            window.focus(&this.list_focus);
+                            cx.notify();
+                        }),
+                    )
+                    .child(
+                        Button::new(SharedString::from(format!("menu-{}", h.id)))
+                            .ghost()
+                            .icon(IconName::Ellipsis)
+                            .tooltip("More")
+                            .dropdown_menu_with_anchor(Corner::TopRight, move |m, window, cx| {
+                                menu(m, window, cx)
+                            }),
+                    ),
             )
     }
 
@@ -1271,8 +1623,7 @@ impl SettingsApp {
         let count = |m: Mods| self.cfg.hotkeys.iter().filter(|h| h.keys.mods == m).count();
         v_flex()
             .id("keyboard-view")
-            .size_full()
-            .overflow_y_scroll()
+            .w_full()
             .p_4()
             .gap_3()
             .child(
@@ -1321,6 +1672,7 @@ impl SettingsApp {
                     .child(legend(p.res, "Windows uses it: click to take it over", p))
                     .child(legend(p.keycap, "Free: click to bind", p)),
             )
+            .scrollable(ScrollbarAxis::Vertical)
     }
 
     fn render_status(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1959,14 +2311,14 @@ impl SettingsApp {
                                 ),
                         )
                         .child(
-                            div()
-                                .id("dialog-body")
-                                .flex_1()
-                                .min_h_0()
-                                .overflow_y_scroll()
-                                .px_4()
-                                .pb_4()
-                                .child(body),
+                            div().flex_1().min_h_0().child(
+                                div()
+                                    .id("dialog-body")
+                                    .px_4()
+                                    .pb_4()
+                                    .child(body)
+                                    .scrollable(ScrollbarAxis::Vertical),
+                            ),
                         )
                         .child(
                             div()
@@ -2172,7 +2524,7 @@ impl Render for SettingsApp {
             .text_color(p.text)
             .text_size(ts(13.))
             .font_family("Segoe UI")
-            .child(self.render_title_bar(&p, cx))
+            .child(self.render_title_bar(&p, window, cx))
             // Dialogs and the toast cover everything below the title bar, never
             // the bar itself, so the window can always be dragged, snapped or
             // moved to another monitor.

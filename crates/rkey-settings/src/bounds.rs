@@ -69,3 +69,31 @@ pub fn restore(dir: &Path, cx: &App) -> WindowBounds {
         cx,
     ))
 }
+
+const COLUMNS_FILE: &str = "columns.json";
+/// Default widths of the Hotkey, Name and Action columns (unscaled px).
+pub const COL_DEFAULT: [f32; 3] = [210., 240., 150.];
+/// The narrowest each of those columns may get.
+pub const COL_MIN: [f32; 3] = [120., 90., 80.];
+
+/// The list's column widths (`columns.json`), or the defaults.
+pub fn load_columns(dir: &Path) -> [f32; 3] {
+    let saved: Option<[f32; 3]> = std::fs::read_to_string(dir.join(COLUMNS_FILE))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok());
+    let mut cols = saved.unwrap_or(COL_DEFAULT);
+    for (c, min) in cols.iter_mut().zip(COL_MIN) {
+        if !c.is_finite() {
+            *c = min;
+        }
+        *c = c.clamp(min, 640.);
+    }
+    cols
+}
+
+pub fn save_columns(dir: &Path, cols: [f32; 3]) {
+    if let Ok(json) = serde_json::to_string(&cols) {
+        let _ = std::fs::create_dir_all(dir);
+        let _ = std::fs::write(dir.join(COLUMNS_FILE), json);
+    }
+}
