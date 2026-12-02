@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { RELEASE, SITE, PERF, CLI, STARTS, FROM_WINHOTKEY, AND_MORE, mb, type Asset } from "./content";
+import { RELEASE, SITE, PERF, CLI, STARTS, FROM_WINHOTKEY, AND_MORE, TOUR, mb, type Asset } from "./content";
 import { Mark, GitHub, ArrowRight, Download, Copy, Check, WinKey } from "./components/Icons";
 import { StarCount, repoLabel, useStars } from "./components/Stars";
 import { useDownload, useSystem } from "./download";
@@ -24,6 +24,7 @@ function Nav() {
           <AppSwitcher current="rkey" />
         </div>
         <nav aria-label="Sections" className="nav-links">
+          <a href="#screenshots">Screenshots</a>
           <a href="#features">Features</a>
           <a href="#light">How light</a>
           <a href="#cli">Command line</a>
@@ -113,6 +114,81 @@ function Hero() {
           This one opens the rKey window. Every other shortcut is yours to choose.
         </figcaption>
       </figure>
+    </section>
+  );
+}
+
+function Tour() {
+  const [active, setActive] = useState(0);
+  const tabs = useRef<(HTMLButtonElement | null)[]>([]);
+  const go = (n: number) => {
+    const next = (n + TOUR.length) % TOUR.length;
+    setActive(next);
+    tabs.current[next]?.focus();
+  };
+  return (
+    <section className="wrap tour" id="screenshots" aria-labelledby="tour-title">
+      <div className="section-head rise">
+        <h2 id="tour-title">See it before you install it.</h2>
+        <p>The real rKey on Windows 11, in your light or dark setting. The hotkeys are made up; yours start empty.</p>
+      </div>
+      <div className="tour-tabs" role="tablist" aria-label="Screenshots">
+        {TOUR.map((t, n) => (
+          <button
+            key={t.id}
+            ref={(el) => {
+              tabs.current[n] = el;
+            }}
+            type="button"
+            role="tab"
+            id={`tour-tab-${t.id}`}
+            className="tour-tab"
+            aria-selected={n === active}
+            aria-controls={`tour-${t.id}`}
+            tabIndex={n === active ? 0 : -1}
+            onClick={() => setActive(n)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowRight") go(n + 1);
+              else if (e.key === "ArrowLeft") go(n - 1);
+              else if (e.key === "Home") go(0);
+              else if (e.key === "End") go(TOUR.length - 1);
+              else return;
+              e.preventDefault();
+            }}
+          >
+            {t.tab}
+          </button>
+        ))}
+      </div>
+      {TOUR.map((t, n) => (
+        <figure
+          key={t.id}
+          className="tour-shot"
+          id={`tour-${t.id}`}
+          role="tabpanel"
+          aria-labelledby={`tour-tab-${t.id}`}
+          hidden={n !== active}
+        >
+          <picture>
+            <source
+              media="(prefers-color-scheme: dark)"
+              srcSet={`/screenshots/${t.id}-dark-640.webp 640w, /screenshots/${t.id}-dark.webp 1278w`}
+              sizes="(min-width: 1240px) 1200px, 100vw"
+            />
+            <img
+              src={`/screenshots/${t.id}-light.webp`}
+              srcSet={`/screenshots/${t.id}-light-640.webp 640w, /screenshots/${t.id}-light.webp 1278w`}
+              sizes="(min-width: 1240px) 1200px, 100vw"
+              width={1278}
+              height={787}
+              alt={t.alt}
+              loading={n === 0 ? "eager" : "lazy"}
+              decoding="async"
+            />
+          </picture>
+          <figcaption>{t.note}</figcaption>
+        </figure>
+      ))}
     </section>
   );
 }
@@ -408,6 +484,7 @@ export default function App() {
       <Nav />
       <main id="main">
         <Hero />
+        <Tour />
         <Features />
         <Light />
         <Starts />

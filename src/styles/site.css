@@ -1097,3 +1097,78 @@ section h2 {
     padding: 0 var(--space-1);
   }
 }
+
+/* ---------- screenshot tour ---------- */
+.tour {
+  padding-bottom: var(--space-32);
+}
+.tour-tabs {
+  display: flex;
+  gap: var(--space-2);
+  margin-bottom: var(--space-6);
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px;
+}
+.tour-tab {
+  flex: none;
+  font: inherit;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  padding: var(--space-2) var(--space-4);
+  border-radius: 999px;
+  border: 1px solid var(--color-rule);
+  background: var(--color-card);
+  color: var(--color-muted);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.tour-tab:hover {
+  color: var(--color-ink);
+  background: var(--color-elevated);
+}
+.tour-tab[aria-selected="true"] {
+  color: var(--color-ink);
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+.tour-tab:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.tour-shot {
+  margin: 0;
+}
+.tour-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-rule);
+  background: var(--color-panel);
+  box-shadow: var(--shadow-float);
+}
+.tour-shot figcaption {
+  margin-top: var(--space-4);
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  text-wrap: pretty;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tour-shot:not([hidden]) img {
+    animation: tour-in var(--dur-base) var(--ease-out) both;
+  }
+}
+@keyframes tour-in {
+  from {
+    opacity: 0.6;
+  }
+}
+@media (max-width: 860px) {
+  .tour {
+    padding-bottom: var(--space-24);
+  }
+}

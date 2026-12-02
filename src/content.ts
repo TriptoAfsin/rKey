@@ -86,3 +86,31 @@ export const STARTS: { title: string; body: string }[] = [
     body: "The rKey service starts with Windows, starts rKey for whoever signs in, and starts it again within a second if it ever stops, even after Exit.",
   },
 ];
+
+/** The screenshot tour: real rKey on Windows 11, with made-up hotkeys. Files in public/screenshots/<id>-<theme>[-640].webp. */
+export const TOUR: { id: string; tab: string; note: string; alt: string }[] = [
+  {
+    id: "hotkeys",
+    tab: "Your hotkeys",
+    note: "Every hotkey in one list: the keys, what it does, where it points, and a switch to turn it off for a while.",
+    alt: "The rKey window listing twelve hotkeys, such as Ctrl+Alt+T for Terminal, Ctrl+Alt+G for GitHub and Ctrl+Alt+Left for the left half of the screen, each with its action, target and an on switch",
+  },
+  {
+    id: "editor",
+    tab: "The editor",
+    note: "Tick the keys or just press them. rKey tells you straight away whether the combination is free, then what it should do.",
+    alt: "The Edit hotkey dialog for Win+Alt+C, marked Free, set to control the current window, with pictures of the positions it can move the window to",
+  },
+  {
+    id: "keyboard",
+    tab: "What's free",
+    note: "Hold a modifier and see the whole keyboard: which keys are yours, which Windows keeps, and which are still free.",
+    alt: "The keyboard view holding Ctrl+Alt: T, D, G, H, N, Left and Right are highlighted with the hotkeys they run, every other key is free",
+  },
+  {
+    id: "startup",
+    tab: "Starts with Windows",
+    note: "Start at sign-in, with admin rights for admin windows, or as a Windows service that restarts rKey if it ever stops.",
+    alt: "rKey's settings, offering five ways to start with Windows, from not at all to a Windows service with admin rights",
+  },
+];
