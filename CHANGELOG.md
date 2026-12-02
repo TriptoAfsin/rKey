@@ -4,6 +4,8 @@ All notable changes to rKey. The format follows [Keep a Changelog](https://keepa
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-02
+
 ### Added
 
 - Right-click a hotkey, or press the ⋯ button on its row, for Edit, Turn on/off and Remove. Right-click empty space for New hotkey.
